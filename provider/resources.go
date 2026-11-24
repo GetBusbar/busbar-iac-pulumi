@@ -122,9 +122,6 @@ func Provider() tfbridge.ProviderInfo {
 
 		JavaScript: &tfbridge.JavaScriptInfo{
 			PackageName: "@getbusbar/pulumi-busbar",
-			Dependencies: map[string]string{
-				"@pulumi/pulumi": "^3.0.0",
-			},
 			DevDependencies: map[string]string{
 				"@types/node": "^18",
 			},
@@ -132,9 +129,6 @@ func Provider() tfbridge.ProviderInfo {
 		Python: &tfbridge.PythonInfo{
 			PackageName:          "pulumi_busbar",
 			RespectSchemaVersion: true,
-			Requires: map[string]string{
-				"pulumi": ">=3.0.0,<4.0.0",
-			},
 		},
 		Golang: &tfbridge.GolangInfo{
 			ImportBasePath: path.Join(
