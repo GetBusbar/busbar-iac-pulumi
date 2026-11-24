@@ -57,7 +57,7 @@ class PrepareTests(unittest.TestCase):
                 ("return pulumi.ToSecret(value).(pulumi.StringOutput)", "return value")],
         }
         copy_args = ("\tif args != nil {\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n", "")
-        copy_opts = ("opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)",
+        copy_opts = ("opts = append(opts[:len(opts):len(opts)], secrets)",
                      "opts = append(opts, secrets)")
         go["busbar/provider.go"] = [copy_args, copy_opts]
         for name, filename in (("Config", "config.go"), ("Hook", "hook.go"), ("VirtualKey", "virtualKey.go")):

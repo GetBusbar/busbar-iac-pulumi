@@ -132,7 +132,7 @@ func NewConfig(ctx *pulumi.Context,
 	secrets := pulumi.AdditionalSecretOutputs([]string{
 		"document",
 	})
-	opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource Config
 	err := ctx.RegisterResource("busbar:index/config:Config", name, args, &resource, opts...)

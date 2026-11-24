@@ -153,7 +153,10 @@ func Provider() tfbridge.ProviderInfo {
 // prepareUpstreamDocs runs before the bridge translates HCL examples and parses
 // Markdown. Keep examples self-contained and literal API names out of emphasis.
 func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
-	content = bytes.ReplaceAll(content, []byte("var.busbar_admin_token"), []byte(`"replace-with-your-admin-token"`))
+	adminToken := []byte("var.busbar_admin_token")
+	if bytes.Contains(content, adminToken) {
+		content = bytes.ReplaceAll(content, adminToken, []byte(`"replace-with-your-admin-token"`))
+	}
 	lines := bytes.Split(content, []byte("\n"))
 	inCode := false
 	for i, line := range lines {
@@ -165,6 +168,9 @@ func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
 			continue
 		}
 		for _, name := range []string{"BUSBAR_CONFIG_OVERLAY", "issue_aws_credential"} {
+			if !bytes.Contains(line, []byte(name)) {
+				continue
+			}
 			line = bytes.ReplaceAll(line, []byte(name), []byte("`"+name+"`"))
 			line = bytes.ReplaceAll(line, []byte("``"+name+"``"), []byte("`"+name+"`"))
 		}

@@ -61,7 +61,7 @@ func NewProvider(ctx *pulumi.Context,
 		"clientKeyPem",
 		"token",
 	})
-	opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource Provider
 	err := ctx.RegisterResource("pulumi:providers:busbar", name, args, &resource, opts...)

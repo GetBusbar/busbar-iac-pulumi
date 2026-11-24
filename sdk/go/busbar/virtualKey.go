@@ -103,7 +103,7 @@ func NewVirtualKey(ctx *pulumi.Context,
 		"awsSecretAccessKey",
 		"secret",
 	})
-	opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource VirtualKey
 	err := ctx.RegisterResource("busbar:index/virtualKey:VirtualKey", name, args, &resource, opts...)

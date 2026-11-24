@@ -39,10 +39,11 @@ def prepare(directory):
                        "\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n\tif args == nil {")
         path.write_text(rewrite(path.read_text(encoding="utf-8"), anchor, replacement),
                         encoding="utf-8")
+    # Limit the capacity so append allocates once and never writes into caller-owned options.
     for filename in ("provider.go", "config.go", "hook.go", "virtualKey.go"):
         path = Path(directory) / "busbar" / filename
         source = rewrite(path.read_text(encoding="utf-8"), "opts = append(opts, secrets)",
-                         "opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)")
+                         "opts = append(opts[:len(opts):len(opts)], secrets)")
         path.write_text(source, encoding="utf-8")
 
     for name, filename in (("Config", "config.go"), ("Hook", "hook.go"),
