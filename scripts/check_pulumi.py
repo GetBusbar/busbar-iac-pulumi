@@ -19,8 +19,8 @@ def check_version():
     expected = required_version()
     try:
         actual = subprocess.check_output(["pulumi", "version"], text=True).strip()
-    except (OSError, subprocess.CalledProcessError):
-        actual = "unavailable"
+    except (OSError, subprocess.CalledProcessError) as error:
+        actual = f"unavailable ({error})"
     if actual != expected:
         print(f"SDK generation requires Pulumi CLI {expected} (provider/go.mod); "
               f"found {actual}. Install that version and put it on PATH.", file=sys.stderr)

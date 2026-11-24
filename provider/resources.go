@@ -18,6 +18,7 @@ import (
 	"bytes"
 	_ "embed"
 	"path"
+	"regexp"
 
 	tfpf "github.com/GetBusbar/terraform-provider-busbar/shim/busbarshim"
 	pf "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/pf/tfbridge"
@@ -146,6 +147,19 @@ func Provider() tfbridge.ProviderInfo {
 	return info
 }
 
+// literalAPINames matches whole API names only, never a prefix of a longer identifier.
+var literalAPINames = regexp.MustCompile(`\b(BUSBAR_CONFIG_OVERLAY|issue_aws_credential)\b`)
+
+var backtickRuns = regexp.MustCompile("`+")
+
+// appendDocText appends text, quoting literal API names unless it is inside a code span.
+func appendDocText(edited, text []byte, outsideCode bool) []byte {
+	if outsideCode {
+		text = literalAPINames.ReplaceAll(text, []byte("`${1}`"))
+	}
+	return append(edited, text...)
+}
+
 // prepareUpstreamDocs runs before the bridge translates HCL examples and parses
 // Markdown. Keep examples self-contained and literal API names out of emphasis.
 func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
@@ -163,14 +177,16 @@ func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
 		if inCode {
 			continue
 		}
-		for _, name := range []string{"BUSBAR_CONFIG_OVERLAY", "issue_aws_credential"} {
-			if !bytes.Contains(line, []byte(name)) {
-				continue
-			}
-			line = bytes.ReplaceAll(line, []byte(name), []byte("`"+name+"`"))
-			line = bytes.ReplaceAll(line, []byte("``"+name+"``"), []byte("`"+name+"`"))
+		// Text between alternate backtick runs is an inline code span; leave spans as written.
+		runs := backtickRuns.FindAllIndex(line, -1)
+		var edited []byte
+		start := 0
+		for k, run := range runs {
+			edited = appendDocText(edited, line[start:run[0]], k%2 == 0)
+			edited = append(edited, line[run[0]:run[1]]...)
+			start = run[1]
 		}
-		lines[i] = line
+		lines[i] = appendDocText(edited, line[start:], len(runs)%2 == 0)
 	}
 	return bytes.Join(lines, []byte("\n")), nil
 }

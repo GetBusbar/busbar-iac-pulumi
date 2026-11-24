@@ -57,3 +57,16 @@ func TestGoImportPathUsesModuleMajor(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderCredentialsKeepSecretsAndEnvironmentDefaults(t *testing.T) {
+	config := Provider().Config
+	if token := config["token"]; token == nil || token.Secret == nil || !*token.Secret {
+		t.Fatal("the admin token must stay secret when regenerating the schema and SDKs")
+	}
+	for key, env := range map[string]string{"token": "BUSBAR_ADMIN_TOKEN", "endpoint": "BUSBAR_ENDPOINT"} {
+		field := config[key]
+		if field == nil || field.Default == nil || len(field.Default.EnvVars) != 1 || field.Default.EnvVars[0] != env {
+			t.Errorf("%s must fall back to %s like the upstream provider", key, env)
+		}
+	}
+}

@@ -24,6 +24,13 @@ class PulumiVersionTests(unittest.TestCase):
                     self.assertEqual(check_version(), 1)
                 self.assertIn(expected, stderr.getvalue())
 
+    def test_unrunnable_cli_reports_the_launch_error(self):
+        error = PermissionError(13, "Permission denied", "pulumi")
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with patch("scripts.check_pulumi.subprocess.check_output", side_effect=error):
+                self.assertEqual(check_version(), 1)
+        self.assertIn("Permission denied", stderr.getvalue())
+
     def test_missing_pulumi_pin_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             module = Path(directory) / "go.mod"

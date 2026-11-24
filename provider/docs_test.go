@@ -45,3 +45,17 @@ func TestGeneratedDocumentationLeavesCodeBlocksLiteral(t *testing.T) {
 		t.Fatalf("documentation = %q; want %q", output, want)
 	}
 }
+
+func TestGeneratedDocumentationLeavesCodeSpansAndLongerNames(t *testing.T) {
+	input := "Set `BUSBAR_CONFIG_OVERLAY=/etc/overlay.yaml` or BUSBAR_CONFIG_OVERLAY_DIR; " +
+		"``issue_aws_credential`` and issue_aws_credentials differ from issue_aws_credential."
+	output, err := prepareUpstreamDocs("virtual_key.md", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Set `BUSBAR_CONFIG_OVERLAY=/etc/overlay.yaml` or BUSBAR_CONFIG_OVERLAY_DIR; " +
+		"``issue_aws_credential`` and issue_aws_credentials differ from `issue_aws_credential`."
+	if string(output) != want {
+		t.Fatalf("documentation = %q; want %q", output, want)
+	}
+}
