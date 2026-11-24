@@ -94,13 +94,24 @@ def require_release_head(version):
     return source
 
 
+def remote_ref(ref):
+    """Return the object id of exactly `ref` on origin, or None if it is absent."""
+    # ls-remote patterns match any ref ending in the pattern at a '/' boundary
+    # (refs/heads/refs/tags/v1.2.3 matches refs/tags/v1.2.3), so compare full names.
+    for line in run("git", "ls-remote", "--refs", "origin", ref).splitlines():
+        object_id, _, name = line.partition("\t")
+        if name == ref:
+            return object_id
+    return None
+
+
 def require_remote_root_tag(version):
     """The published root tag must exist and be the local root tag; gh/git never create one."""
     tag = "v" + version
-    remote = run("git", "ls-remote", "origin", f"refs/tags/{tag}")
-    if not remote:
+    remote = remote_ref(f"refs/tags/{tag}")
+    if remote is None:
         raise ReleaseError(f"missing remote root tag {tag}")
-    if remote.split()[0] != run("git", "rev-parse", f"refs/tags/{tag}"):
+    if remote != run("git", "rev-parse", f"refs/tags/{tag}"):
         raise ReleaseError(f"remote {tag} is not the local root release tag")
 
 
@@ -207,10 +218,10 @@ def publish_sdk(version):
     commit = run("git", "commit-tree", tree, "-p", source,
                  "-m", f"Release generated SDK v{version}", env=env)
     tag = f"refs/tags/sdk/v{version}"
-    existing = run("git", "ls-remote", "origin", tag)
-    if existing:
+    existing = remote_ref(tag)
+    if existing is not None:
         # The tag is pushed as a lightweight tag, so its remote id is the commit.
-        if existing.split()[0] != commit:
+        if existing != commit:
             raise ReleaseError(f"refusing to replace existing sdk/v{version}")
     else:
         # A simultaneous publisher can only make this fail; no force update.
