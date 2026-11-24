@@ -153,8 +153,10 @@ def archives(version, destination):
             name = "pulumi-resource-busbar" + (".exe" if system == "windows" else "")
             binary = Path(directory) / name
             # Build only from go.mod/go.sum: ignore any go.work and vendor directory.
-            env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
-            run("go", "build", "-trimpath", "-buildvcs=false", "-mod=readonly", "-o", str(binary), "-ldflags",
+            # Nonempty GOFLAGS takes precedence over defaults saved by go env -w.
+            env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off",
+                       GOFLAGS="-trimpath")
+            run("go", "build", "-buildvcs=false", "-mod=readonly", "-o", str(binary), "-ldflags",
                 "-s -w -X github.com/getbusbar/pulumi-busbar/provider/pkg/version.Version=" + version,
                 "./cmd/pulumi-resource-busbar", cwd=ROOT / "provider", env=env)
             archive = destination / archive_name(version, system, arch)
