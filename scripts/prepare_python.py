@@ -16,7 +16,9 @@ def rewrite(source, old, new):
 
 def prepare(directory):
     config = Path(directory) / "pulumi_busbar/config"
-    runtime = ast.parse((config / "vars.py").read_text(encoding="utf-8"))
+    runtime_path = config / "vars.py"
+    source = runtime_path.read_text(encoding="utf-8")
+    runtime = ast.parse(source)
     stub_path = config / "__init__.pyi"
     stub = stub_path.read_text(encoding="utf-8")
     cls = next((node for node in runtime.body
@@ -37,8 +39,6 @@ def prepare(directory):
     for name in ("token", "client_key_pem"):
         stub = rewrite(stub, f"{name}: Optional[str]", f"{name}: Optional[pulumi.Output[str]]")
     stub_path.write_text(stub, encoding="utf-8")
-    runtime_path = config / "vars.py"
-    source = runtime_path.read_text(encoding="utf-8")
     for name in ("token", "client_key_pem"):
         source = rewrite(source, f"def {name}(self) -> Optional[str]:",
                          f"def {name}(self) -> Optional[pulumi.Output[str]]:")

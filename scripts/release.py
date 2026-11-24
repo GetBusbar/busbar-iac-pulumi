@@ -15,6 +15,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [(system, arch) for system in ("linux", "darwin", "windows")
            for arch in ("amd64", "arm64")]
+ASSET_CHUNK_SIZE = 1024 * 1024
+CHECKSUMS_NAME = "SHA256SUMS"
+GO_VERSION_PATH = "sdk/go/busbar/internal/pulumiVersion.go"
+SDK_MANIFESTS = (("sdk/nodejs/package.json", 4),
+                 ("sdk/python/pulumi_busbar/pulumi-plugin.json", 2),
+                 ("sdk/go/busbar/pulumi-plugin.json", 2))
 
 
 class ReleaseError(ValueError):
@@ -50,6 +56,24 @@ def go_version_declaration(version):
 
 def archive_name(version, system, arch):
     return f"pulumi-resource-busbar-v{version}-{system}-{arch}.tar.gz"
+
+
+def checksum_line(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as archive:
+        while chunk := archive.read(ASSET_CHUNK_SIZE):
+            digest.update(chunk)
+    return f"{digest.hexdigest()}  {path.name}\n"
+
+
+def same_asset(local_path, downloaded_path):
+    with local_path.open("rb") as local, downloaded_path.open("rb") as downloaded:
+        while True:
+            chunk = local.read(ASSET_CHUNK_SIZE)
+            if chunk != downloaded.read(ASSET_CHUNK_SIZE):
+                return False
+            if not chunk:
+                return True
 
 
 # Provider inputs that must match the root tag exactly. The embedded schema is
@@ -89,15 +113,13 @@ def prepare(version):
     setup = (ROOT / "sdk/python/setup.py").read_text()
     if f'VERSION = "{version}"' not in setup:
         raise ReleaseError("Python SDK was not generated with the release version")
-    go_path = ROOT / "sdk/go/busbar/internal/pulumiVersion.go"
+    go_path = ROOT / GO_VERSION_PATH
     go_source, count = re.subn(r"var SdkVersion semver.Version = [^\n]+",
                                go_version_declaration(version), go_path.read_text())
     if count != 1:
         raise ReleaseError("unrecognized generated Go SDK version declaration")
     edits = {go_path: go_source}
-    for relative, indent in (("sdk/nodejs/package.json", 4),
-                             ("sdk/python/pulumi_busbar/pulumi-plugin.json", 2),
-                             ("sdk/go/busbar/pulumi-plugin.json", 2)):
+    for relative, indent in SDK_MANIFESTS:
         path = ROOT / relative
         manifest = json.loads(path.read_text())
         manifest["version"] = version
@@ -124,7 +146,7 @@ def archives(version, destination):
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     # A stale checksum file must never survive a failed rebuild.
-    (destination / "SHA256SUMS").unlink(missing_ok=True)
+    (destination / CHECKSUMS_NAME).unlink(missing_ok=True)
     checksums = []
     with tempfile.TemporaryDirectory(prefix="busbar-release-") as directory:
         for system, arch in TARGETS:
@@ -145,19 +167,17 @@ def archives(version, destination):
                         info.mode = 0o644 if member_name == "LICENSE" else 0o755
                         with path.open("rb") as contents:
                             output.addfile(info, contents)
-            checksums.append(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
-    (destination / "SHA256SUMS").write_text("".join(checksums))
+            checksums.append(checksum_line(archive))
+    (destination / CHECKSUMS_NAME).write_text("".join(checksums))
 
 
 def publish_sdk(version):
     validate_version(version)
     source = require_release_head(version)
     require_remote_root_tag(version)
-    stamped = [json.loads((ROOT / relative).read_text()).get("version") for relative in (
-        "sdk/nodejs/package.json", "sdk/python/pulumi_busbar/pulumi-plugin.json",
-        "sdk/go/busbar/pulumi-plugin.json")]
-    if stamped != [version] * 3 or go_version_declaration(version) not in (
-            ROOT / "sdk/go/busbar/internal/pulumiVersion.go").read_text():
+    stamped = [json.loads((ROOT / relative).read_text()).get("version") for relative, _ in SDK_MANIFESTS]
+    if stamped != [version] * len(SDK_MANIFESTS) or go_version_declaration(version) not in (
+            ROOT / GO_VERSION_PATH).read_text():
         raise ReleaseError("run prepare before publishing the SDK")
     # An isolated index includes only generated SDKs/schema, never build output
     # or unrelated staged changes. A deterministic commit makes retries safe.
@@ -199,14 +219,13 @@ def publish_provider(version, destination):
     validate_version(version)
     destination = Path(destination).resolve()
     archive_names = [archive_name(version, system, arch) for system, arch in TARGETS]
-    names = archive_names + ["SHA256SUMS"]
+    names = archive_names + [CHECKSUMS_NAME]
     for name in names:
         if not (destination / name).is_file():
             raise ReleaseError(f"missing release asset: {name}")
     # Publish only archives that SHA256SUMS describes exactly.
-    expected = "".join(f"{hashlib.sha256((destination / name).read_bytes()).hexdigest()}  {name}\n"
-                       for name in archive_names)
-    if (destination / "SHA256SUMS").read_text() != expected:
+    expected = "".join(checksum_line(destination / name) for name in archive_names)
+    if (destination / CHECKSUMS_NAME).read_text() != expected:
         raise ReleaseError("SHA256SUMS does not match the provider archives; rerun archives")
     tag = "v" + version
     require_release_head(version)
@@ -231,7 +250,7 @@ def publish_provider(version, destination):
         for name in names:
             if name in existing:
                 run("gh", "release", "download", tag, "--pattern", name, "--dir", directory)
-                if (Path(directory) / name).read_bytes() != (destination / name).read_bytes():
+                if not same_asset(destination / name, Path(directory) / name):
                     raise ReleaseError(f"refusing to replace existing release asset {name}")
             else:
                 run("gh", "release", "upload", tag, str(destination / name))
