@@ -154,8 +154,9 @@ def archives(version, destination):
             binary = Path(directory) / name
             # Build only from go.mod/go.sum: ignore any go.work and vendor directory.
             # Nonempty GOFLAGS takes precedence over defaults saved by go env -w.
+            # Generic downloads must use baseline CPU instruction sets.
             env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off",
-                       GOFLAGS="-trimpath")
+                       GOFLAGS="-trimpath", GOAMD64="v1", GOARM64="v8.0")
             run("go", "build", "-buildvcs=false", "-mod=readonly", "-o", str(binary), "-ldflags",
                 "-s -w -X github.com/getbusbar/pulumi-busbar/provider/pkg/version.Version=" + version,
                 "./cmd/pulumi-resource-busbar", cwd=ROOT / "provider", env=env)
