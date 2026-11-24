@@ -104,13 +104,14 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(args[-1], "./cmd/pulumi-resource-busbar")
             self.assertIn("-mod=readonly", args)
             self.assertEqual(env["GOWORK"], "off")
+            self.assertEqual(env["GOFLAGS"], "-trimpath")
             self.assertEqual(cwd, self.root / "provider")
             self.assertEqual(env["CGO_ENABLED"], "0")
             binary = Path(args[args.index("-o") + 1])
             binary.write_bytes((env["GOOS"] + "/" + env["GOARCH"]).encode())
 
         directory = self.root / "dist"
-        with patch.object(release, "run", side_effect=compiler):
+        with patch.dict(os.environ, {"GOFLAGS": "-v"}), patch.object(release, "run", side_effect=compiler):
             release.archives("0.2.0", directory)
             first = {path.name: path.read_bytes() for path in directory.iterdir()}
             release.archives("0.2.0", directory)
