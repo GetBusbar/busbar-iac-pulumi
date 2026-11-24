@@ -30,32 +30,26 @@ def prepare(directory):
         "return pulumi.ToSecret(value).(pulumi.StringOutput)") + source[end:]
     path.write_text(source, encoding="utf-8")
     for name, filename in (("Provider", "provider.go"), ("Config", "config.go"),
-                           ("Hook", "hook.go")):
-        path = Path(directory) / "busbar" / filename
-        anchor = (f"name string, args *{name}Args, opts ...pulumi.ResourceOption) "
-                  f"(*{name}, error) {{\n\tif args == nil {{")
-        replacement = (f"name string, args *{name}Args, opts ...pulumi.ResourceOption) "
-                       f"(*{name}, error) {{\n\tif args != nil {{\n"
-                       "\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n\tif args == nil {")
-        path.write_text(rewrite(path.read_text(encoding="utf-8"), anchor, replacement),
-                        encoding="utf-8")
-    # Limit the capacity so append allocates once and never writes into caller-owned options.
-    for filename in ("provider.go", "config.go", "hook.go", "virtualKey.go"):
-        path = Path(directory) / "busbar" / filename
-        source = rewrite(path.read_text(encoding="utf-8"), "opts = append(opts, secrets)",
-                         "opts = append(opts[:len(opts):len(opts)], secrets)")
-        path.write_text(source, encoding="utf-8")
-
-    for name, filename in (("Config", "config.go"), ("Hook", "hook.go"),
-                           ("VirtualKey", "virtualKey.go")):
+                           ("Hook", "hook.go"), ("VirtualKey", "virtualKey.go")):
         path = Path(directory) / "busbar" / filename
         source = path.read_text(encoding="utf-8")
-        source = rewrite(source,
-                         name + "Array{ " + name + "Args{...} }",
-                         name + "Array{resource} // resource is returned by New" + name + ".")
-        source = rewrite(source,
-                         name + 'Map{ "key": ' + name + 'Args{...} }',
-                         name + 'Map{"key": resource} // resource is returned by New' + name + ".")
+        if name != "VirtualKey":
+            anchor = (f"name string, args *{name}Args, opts ...pulumi.ResourceOption) "
+                      f"(*{name}, error) {{\n\tif args == nil {{")
+            replacement = (f"name string, args *{name}Args, opts ...pulumi.ResourceOption) "
+                           f"(*{name}, error) {{\n\tif args != nil {{\n"
+                           "\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n\tif args == nil {")
+            source = rewrite(source, anchor, replacement)
+        # Limit capacity so append never writes into caller-owned options.
+        source = rewrite(source, "opts = append(opts, secrets)",
+                         "opts = append(opts[:len(opts):len(opts)], secrets)")
+        if name != "Provider":
+            source = rewrite(source,
+                             name + "Array{ " + name + "Args{...} }",
+                             name + "Array{resource} // resource is returned by New" + name + ".")
+            source = rewrite(source,
+                             name + 'Map{ "key": ' + name + 'Args{...} }',
+                             name + 'Map{"key": resource} // resource is returned by New' + name + ".")
         path.write_text(source, encoding="utf-8")
 
 

@@ -32,6 +32,8 @@ const mainPkg = "busbar"
 // mainMod is the primary namespace tokens live under.
 const mainMod = "index"
 
+const repositoryURL = "https://github.com/getbusbar/pulumi-busbar"
+
 //go:embed cmd/pulumi-resource-busbar/bridge-metadata.json
 var bridgeMetadata []byte
 
@@ -52,14 +54,14 @@ func Provider() tfbridge.ProviderInfo {
 		// func() provider.Provider.
 		P: pf.ShimProvider(tfpf.New(version.Version)()),
 
-		Name:              "busbar",
+		Name:              mainPkg,
 		DisplayName:       "Busbar",
 		Publisher:         "GetBusbar",
 		Description:       "A Pulumi package for creating and managing Busbar LLM gateway resources through its admin API.",
 		Keywords:          []string{"pulumi", "busbar", "llm", "gateway", "ai", "category/utility"},
 		License:           "Apache-2.0",
 		Homepage:          "https://getbusbar.com",
-		Repository:        "https://github.com/getbusbar/pulumi-busbar",
+		Repository:        repositoryURL,
 		GitHubOrg:         "GetBusbar",
 		TFProviderLicense: &upstreamLicense,
 		Version:           version.Version,
@@ -97,7 +99,7 @@ func Provider() tfbridge.ProviderInfo {
 			},
 			"busbar_hook": {
 				Tok:       tfbridge.MakeResource(mainPkg, mainMod, "Hook"),
-				ComputeID: tfbridge.DelegateIDField("name", mainPkg, "https://github.com/getbusbar/pulumi-busbar"),
+				ComputeID: tfbridge.DelegateIDField("name", mainPkg, repositoryURL),
 				Fields: map[string]*tfbridge.SchemaInfo{
 					// Keep the canonical field name instead of pluralizing this list.
 					"phase": {Name: "phase"},
