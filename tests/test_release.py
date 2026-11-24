@@ -105,13 +105,18 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("-mod=readonly", args)
             self.assertEqual(env["GOWORK"], "off")
             self.assertEqual(env["GOFLAGS"], "-trimpath")
+            if env["GOARCH"] == "amd64":
+                self.assertEqual(env["GOAMD64"], "v1")
+            elif env["GOARCH"] == "arm64":
+                self.assertEqual(env["GOARM64"], "v8.0")
             self.assertEqual(cwd, self.root / "provider")
             self.assertEqual(env["CGO_ENABLED"], "0")
             binary = Path(args[args.index("-o") + 1])
             binary.write_bytes((env["GOOS"] + "/" + env["GOARCH"]).encode())
 
         directory = self.root / "dist"
-        with patch.dict(os.environ, {"GOFLAGS": "-v"}), patch.object(release, "run", side_effect=compiler):
+        with patch.dict(os.environ, {"GOFLAGS": "-v", "GOAMD64": "v3", "GOARM64": "v9.0"}), \
+                patch.object(release, "run", side_effect=compiler):
             release.archives("0.2.0", directory)
             first = {path.name: path.read_bytes() for path in directory.iterdir()}
             release.archives("0.2.0", directory)
