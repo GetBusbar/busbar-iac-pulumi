@@ -29,9 +29,6 @@
             "packageName": "@getbusbar/pulumi-busbar",
             "packageDescription": "A Pulumi package for creating and managing Busbar LLM gateway resources through its admin API.",
             "readme": "\u003e This provider is a derived work of the [Terraform Provider](https://github.com/GetBusbar/terraform-provider-busbar)\n\u003e distributed under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0.html). If you encounter a bug or missing feature,\n\u003e first check the [`pulumi-busbar` repo](https://github.com/getbusbar/pulumi-busbar/issues); however, if that doesn't turn up anything,\n\u003e please consult the source [`terraform-provider-busbar` repo](https://github.com/GetBusbar/terraform-provider-busbar/issues).",
-            "dependencies": {
-                "@pulumi/pulumi": "^3.0.0"
-            },
             "devDependencies": {
                 "@types/node": "^18"
             },
@@ -40,9 +37,6 @@
         },
         "python": {
             "packageName": "pulumi_busbar",
-            "requires": {
-                "pulumi": "\u003e=3.0.0,\u003c4.0.0"
-            },
             "readme": "\u003e This provider is a derived work of the [Terraform Provider](https://github.com/GetBusbar/terraform-provider-busbar)\n\u003e distributed under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0.html). If you encounter a bug or missing feature,\n\u003e first check the [`pulumi-busbar` repo](https://github.com/getbusbar/pulumi-busbar/issues); however, if that doesn't turn up anything,\n\u003e please consult the source [`terraform-provider-busbar` repo](https://github.com/GetBusbar/terraform-provider-busbar/issues).",
             "compatibility": "tfbridge20",
             "respectSchemaVersion": true,
