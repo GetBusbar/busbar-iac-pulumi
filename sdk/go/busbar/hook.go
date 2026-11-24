@@ -128,7 +128,7 @@ func NewHook(ctx *pulumi.Context,
 	secrets := pulumi.AdditionalSecretOutputs([]string{
 		"settings",
 	})
-	opts = append(append([]pulumi.ResourceOption(nil), opts...), secrets)
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource Hook
 	err := ctx.RegisterResource("busbar:index/hook:Hook", name, args, &resource, opts...)
