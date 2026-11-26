@@ -376,8 +376,10 @@ class ReleaseTests(unittest.TestCase):
     def test_sdk_publication_ignores_branches_named_like_tags(self):
         self.fixture()
         release.prepare("0.2.0")
-        self.git("push", "-q", "origin", "HEAD:refs/heads/refs/tags/v0.2.0")
+        # Delete the tag first: once the lookalike branch exists, git rejects
+        # refs/tags/v0.2.0 as an ambiguous push destination.
         self.git("push", "-q", "origin", ":refs/tags/v0.2.0")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/refs/tags/v0.2.0")
         with self.assertRaisesRegex(ValueError, "missing remote root tag"):
             release.publish_sdk("0.2.0")
         self.assertEqual(self.git("ls-remote", "origin", "refs/tags/sdk/v0.2.0"), "")
