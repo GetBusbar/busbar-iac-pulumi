@@ -17,6 +17,8 @@ variables:
 # Provider, Go SDK and Python checks share one unprivileged arm pod.
 # Keep the existing 4Gi request / 6Gi limit until healthy peak samples justify a change.
 ci:
+  variables:
+    BUSBAR_JOB_SIZE: M # native compile job: honest host RAM admission charge
   extends: .go-setup
   stage: check
   script:
