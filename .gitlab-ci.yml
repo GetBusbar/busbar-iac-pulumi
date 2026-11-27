@@ -17,29 +17,13 @@ variables:
   KUBERNETES_MEMORY_LIMIT: 6Gi
   GIT_DEPTH: "1"
 
-provider:
+# Provider, Go SDK and Python checks share one unprivileged arm pod.
+# Keep the existing 4Gi request / 6Gi limit until healthy peak samples justify a change.
+ci:
   extends: .go-setup
   stage: check
   script:
-    - go version
-    - cd provider
-    - go build ./...
-    - go vet ./...
-    - go test -timeout 20m ./...
-
-sdk-go:
-  extends: .go-setup
-  stage: check
-  script:
-    - cd sdk
-    - go build ./...
-    - go vet ./...
-    - go test -timeout 20m ./...
-
-python-tests:
-  stage: check
-  script:
-    - python3 -m unittest discover -s tests -p 'test_*.py'
+    - sh ci/run.sh
 # The runner VMs carry no Go: install the sha256-pinned toolchain go.mod names.
 .go-setup:
   before_script:
