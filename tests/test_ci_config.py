@@ -1,4 +1,4 @@
-"""CI must run on the arm on-prem pool and bound the Go test run (a stuck run once burned the 1h job timeout)."""
+"""CI must run on the native (Mac host) class and bound the Go test run (a stuck run once burned the 1h job timeout)."""
 from pathlib import Path
 import re
 import os
@@ -19,15 +19,15 @@ COMMANDS = [
 
 
 class CiConfigTests(unittest.TestCase):
-    def test_default_tag_is_arm(self):
+    def test_default_tag_is_native(self):
         match = re.search(r"^default:\n(?:  .*\n)*?  tags: \[(.*?)\]", CI, re.M)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "arm")
+        self.assertEqual(match.group(1), "native")
 
-    def test_go_toolchain_matches_arm64(self):
-        self.assertIn("linux-arm64.tar.gz", CI)
+    def test_go_toolchain_matches_darwin_arm64(self):
+        self.assertIn("darwin-arm64.tar.gz", CI)
         self.assertNotIn("linux-amd64", CI)
-        self.assertIn("6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e", CI)
+        self.assertIn("e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57", CI)
 
     def test_one_ordinary_job(self):
         jobs = re.findall(r"^([a-z][a-z-]*):$", CI, re.M)
