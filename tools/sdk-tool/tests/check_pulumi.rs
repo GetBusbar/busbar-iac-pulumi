@@ -4,7 +4,6 @@ mod common;
 
 use common::*;
 use sdk_tool::check_pulumi::{check_version, pulumi_version, required_version};
-use std::ffi::OsStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -13,11 +12,14 @@ fn expected() -> String {
     required_version(&root().join("provider/go.mod")).unwrap()
 }
 
+/// A `pulumi` script in its own directory `name` under `directory`; that directory, as a PATH value.
 fn script(directory: &Path, name: &str, body: &str, mode: u32) -> std::path::PathBuf {
-    let path = directory.join(name);
+    let bin = directory.join(name);
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = bin.join("pulumi");
     write(&path, &format!("#!/bin/sh\n{body}\n"));
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-    path
+    bin
 }
 
 #[test]
@@ -36,21 +38,24 @@ fn generator_version() {
         &format!("echo {expected}"),
         0o755,
     );
-    assert_eq!(pulumi_version(matching.as_os_str()), Ok(expected.clone()));
     assert_eq!(
-        check_version(&expected, pulumi_version(matching.as_os_str())),
+        pulumi_version(Some(matching.as_os_str())),
+        Ok(expected.clone())
+    );
+    assert_eq!(
+        check_version(&expected, pulumi_version(Some(matching.as_os_str()))),
         Ok(())
     );
     let older = script(temporary.path(), "older", "echo v0.0.0", 0o755);
     let failing = script(temporary.path(), "failing", "exit 1", 0o755);
     let missing = temporary.path().join("missing");
+    std::fs::create_dir_all(&missing).unwrap();
     for program in [older.as_os_str(), failing.as_os_str(), missing.as_os_str()] {
-        let message = check_version(&expected, pulumi_version(program)).unwrap_err();
+        let message = check_version(&expected, pulumi_version(Some(program))).unwrap_err();
         assert!(message.contains(&expected), "{message}");
         assert!(message.contains("Install that version"), "{message}");
     }
-    let message =
-        check_version(&expected, pulumi_version(OsStr::new("v0.0.0-not-on-path"))).unwrap_err();
+    let message = check_version(&expected, pulumi_version(Some(missing.as_os_str()))).unwrap_err();
     assert!(message.contains("unavailable ("), "{message}");
 }
 
@@ -58,8 +63,9 @@ fn generator_version() {
 fn unrunnable_cli_reports_the_launch_error() {
     let expected = expected();
     let temporary = temp();
-    let unrunnable = script(temporary.path(), "pulumi", "echo never", 0o644);
-    let message = check_version(&expected, pulumi_version(unrunnable.as_os_str())).unwrap_err();
+    let unrunnable = script(temporary.path(), "unrunnable", "echo never", 0o644);
+    let message =
+        check_version(&expected, pulumi_version(Some(unrunnable.as_os_str()))).unwrap_err();
     assert!(message.contains("Permission denied"), "{message}");
 }
 

@@ -1103,3 +1103,17 @@ fn rejects_unsupported_versions_and_stale_python_sdk() {
     f.git(&["tag", "v0.3.0"]);
     refused(f.release().prepare("0.3.0"), "Python SDK");
 }
+
+#[test]
+fn only_release_programs_run() {
+    let temporary = temp();
+    for program in ["sh", "/usr/bin/git", "./git", ""] {
+        let cmd = Cmd {
+            args: vec![program.to_string(), "-c".to_string(), "true".to_string()],
+            cwd: temporary.path().to_path_buf(),
+            env: Vec::new(),
+            quiet: true,
+        };
+        refused(system().run(&cmd), "is not a program sdk-tool runs");
+    }
+}

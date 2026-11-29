@@ -31,20 +31,21 @@ fn find_pin(text: &str) -> Option<String> {
     None
 }
 
-/// Run `<program> version`; Err describes why no version is available.
-pub fn pulumi_version(program: &OsStr) -> Result<String, String> {
-    let output = Command::new(program)
+/// Run `pulumi version`; Err describes why no version is available. The program is always `pulumi`,
+/// looked up on `search` when given (a PATH value; tests) or else on this process's PATH.
+pub fn pulumi_version(search: Option<&OsStr>) -> Result<String, String> {
+    let mut command = Command::new("pulumi");
+    if let Some(search) = search {
+        command.env("PATH", search);
+    }
+    let output = command
         .arg("version")
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())
         .output()
         .map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return Err(format!(
-            "`{} version` failed: {}",
-            program.to_string_lossy(),
-            output.status
-        ));
+        return Err(format!("`pulumi version` failed: {}", output.status));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
@@ -75,7 +76,7 @@ pub fn cli(args: &[String], root: &Path, out: &mut dyn Write, err: &mut dyn Writ
         let _ = writeln!(out, "{}", expected.strip_prefix('v').unwrap_or(&expected));
         return 0;
     }
-    match check_version(&expected, pulumi_version(OsStr::new("pulumi"))) {
+    match check_version(&expected, pulumi_version(None)) {
         Ok(()) => 0,
         Err(message) => {
             let _ = writeln!(err, "{message}");
