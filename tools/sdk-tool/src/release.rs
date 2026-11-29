@@ -159,7 +159,13 @@ pub struct System {
 impl Runner for System {
     fn run(&mut self, cmd: &Cmd) -> Result<String, Error> {
         let program = cmd.args.first().map_or("", String::as_str);
-        let mut command = Command::new(program);
+        // Only the programs a release runs; a Cmd naming anything else is refused, never launched.
+        let mut command = match program {
+            "git" => Command::new("git"),
+            "gh" => Command::new("gh"),
+            "go" => Command::new("go"),
+            other => return refuse(format!("{other:?} is not a program sdk-tool runs")),
+        };
         command
             .args(cmd.args.get(1..).unwrap_or(&[]))
             .current_dir(&cmd.cwd)
