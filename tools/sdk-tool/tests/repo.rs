@@ -40,10 +40,56 @@ fn ci_default_tag_is_native() {
 
 #[test]
 fn ci_go_toolchain_matches_darwin_arm64() {
+    // The native jobs (ci, drift) take Go from .go-setup: darwin-arm64, pinned by sha256.
     let ci = ci();
-    assert!(ci.contains("darwin-arm64.tar.gz"));
-    assert!(!ci.contains("linux-amd64"));
-    assert!(ci.contains("e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57"));
+    let setup: String = ci
+        .lines()
+        .skip_while(|line| *line != ".go-setup:")
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(setup.contains("darwin-arm64.tar.gz"));
+    assert!(!setup.contains("linux"));
+    assert!(setup.contains("e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57"));
+}
+
+/// The lines of the top-level job `name` (its header line excluded).
+fn job(ci: &str, name: &str) -> String {
+    ci.lines()
+        .skip_while(|line| !line.starts_with(&format!("{name}:")))
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("  "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// The live job boots the engine's latest-green product through busbar-ci's .live-host (the x86 pool,
+// busbar-product-x86_64, the webrequest fixture), under the 15-minute job cap, with a linux-amd64 Go pinned by sha256.
+#[test]
+fn ci_integration_runs_on_the_live_host() {
+    let ci = ci();
+    assert!(ci.contains("templates/live-host.yml"));
+    let integration = job(&ci, "integration");
+    assert!(
+        integration.contains("  extends: .live-host"),
+        "{integration}"
+    );
+    assert!(integration.contains("  timeout: 15m"), "{integration}");
+    assert!(
+        integration.contains("go1.26.11.linux-amd64.tar.gz"),
+        "{integration}"
+    );
+    assert!(
+        integration.contains("9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"),
+        "{integration}"
+    );
+    assert!(
+        integration.contains("pulumi-v3.251.0-linux-x64.tar.gz"),
+        "{integration}"
+    );
+    assert!(!integration.contains("aarch64"), "{integration}");
+    assert!(!integration.contains("before_script"), "{integration}");
 }
 
 #[test]
@@ -59,7 +105,10 @@ fn ci_has_one_ordinary_job() {
                     .all(|character| character.is_ascii_lowercase() || character == '-')
         })
         .collect();
-    assert_eq!(jobs, ["workflow", "default", "variables", "ci"]);
+    assert_eq!(
+        jobs,
+        ["workflow", "include", "default", "variables", "ci", "drift"]
+    );
     assert!(ci.contains("    - sh ci/run.sh"));
 }
 
