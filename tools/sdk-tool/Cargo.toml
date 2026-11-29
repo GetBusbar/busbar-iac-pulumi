@@ -1,0 +1,9 @@
+[package]
+name = "sdk-tool"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "SDK generation checks, post-processing and release steps for the Busbar Pulumi provider (std only)."
+license = "Apache-2.0"
+
+[dependencies]
