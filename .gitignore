@@ -20,6 +20,9 @@ sdk/python/dist/
 sdk/python/*.egg-info/
 __pycache__/
 
+# tools/sdk-tool build output
+/tools/sdk-tool/target/
+
 # Pulumi
 Pulumi.yaml
 Pulumi.*.yaml

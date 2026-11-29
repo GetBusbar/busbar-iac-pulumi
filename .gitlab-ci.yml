@@ -14,11 +14,14 @@ default:
 variables:
   GIT_DEPTH: "1"
 
-# Provider, Go SDK and Python checks share one unprivileged arm pod.
+# Provider, Go SDK and repository (tools/sdk-tool) checks share one unprivileged arm pod.
 # Keep the existing 4Gi request / 6Gi limit until healthy peak samples justify a change.
 ci:
   variables:
     BUSBAR_JOB_SIZE: M # native compile job: honest host RAM admission charge
+    RUSTUP_TOOLCHAIN: 1.98.0 # the native host's preinstalled toolchain (tools/sdk-tool, std only)
+    CARGO_HOME: $CI_BUILDS_DIR/cargo-home
+    CARGO_TARGET_DIR: $CI_BUILDS_DIR/cargo-target
   extends: .go-setup
   stage: check
   script:

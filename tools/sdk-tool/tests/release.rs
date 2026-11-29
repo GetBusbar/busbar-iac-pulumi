@@ -1,0 +1,1105 @@
+//! Exercise release behavior with local Git remotes and fake compiler/API calls.
+
+mod common;
+
+use common::*;
+use sdk_tool::json::{self, Value};
+use sdk_tool::release::{
+    archive_name, cli, validate_version, Cmd, Error, Release, Runner, System, TARGETS,
+};
+use sdk_tool::sha256;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Fix a closure's signature so it can serve as a Runner.
+fn mock<F: FnMut(&Cmd) -> Result<String, Error>>(runner: F) -> F {
+    runner
+}
+
+fn system() -> System {
+    System { env: git_env() }
+}
+
+fn ok(text: &str) -> Result<String, Error> {
+    Ok(text.to_string())
+}
+
+fn command_error(cmd: &Cmd, stderr: &str) -> Result<String, Error> {
+    Err(Error::Command {
+        args: cmd.args.clone(),
+        code: Some(1),
+        stderr: stderr.to_string(),
+    })
+}
+
+#[track_caller]
+fn refused<T: std::fmt::Debug>(result: Result<T, Error>, needle: &str) {
+    match result {
+        Err(Error::Refusal(message)) => {
+            assert!(message.contains(needle), "{message:?} lacks {needle:?}")
+        }
+        other => panic!("expected a refusal containing {needle:?}, got {other:?}"),
+    }
+}
+
+struct Fixture {
+    temporary: TempDir,
+    root: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        let temporary = temp();
+        let root = temporary.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        Fixture { temporary, root }
+    }
+
+    fn write(&self, name: &str, contents: &str) {
+        write(&self.root.join(name), contents);
+    }
+
+    fn read(&self, name: &str) -> String {
+        read(&self.root.join(name))
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git(&self.root, args)
+    }
+
+    fn release(&self) -> Release<System> {
+        Release::new(&self.root, system())
+    }
+
+    fn sdk_tag(&self) -> String {
+        self.git(&["ls-remote", "origin", "refs/tags/sdk/v0.2.0"])
+    }
+
+    fn init(&self) {
+        self.write(
+            "sdk/go.mod",
+            "module github.com/getbusbar/pulumi-busbar/sdk\n",
+        );
+        self.write(
+            "sdk/nodejs/package.json",
+            r#"{"name":"@getbusbar/pulumi-busbar","version":"${VERSION}"}"#,
+        );
+        self.write("sdk/python/setup.py", "VERSION = \"0.2.0\"\n");
+        for path in [
+            "sdk/python/pulumi_busbar/pulumi-plugin.json",
+            "sdk/go/busbar/pulumi-plugin.json",
+        ] {
+            self.write(
+                path,
+                r#"{"name":"busbar","server":"github://api.github.com/getbusbar"}"#,
+            );
+        }
+        self.write(
+            "sdk/go/busbar/internal/pulumiVersion.go",
+            "var SdkVersion semver.Version = semver.Version{}\n",
+        );
+        self.write(
+            "provider/cmd/pulumi-resource-busbar/schema-embed.json",
+            "{}",
+        );
+        self.write(".gitignore", "sdk/nodejs/bin/\nsdk/nodejs/*.tgz\n");
+        self.git(&["init", "-q"]);
+        self.git(&["config", "user.name", "Fixture"]);
+        self.git(&["config", "user.email", "fixture@example.test"]);
+        self.git(&["add", "."]);
+        self.git(&["commit", "-qm", "Release source"]);
+        self.git(&["tag", "v0.2.0"]);
+        let remote = self.temporary.path().join("remote.git");
+        git(
+            self.temporary.path(),
+            &["init", "--bare", "-q", remote.to_str().unwrap()],
+        );
+        self.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+        self.git(&["push", "-q", "origin", "refs/tags/v0.2.0"]);
+    }
+
+    /// Fake provider archives and a matching SHA256SUMS.
+    fn provider_assets(&self) -> (PathBuf, Vec<String>) {
+        let directory = self.root.join("dist");
+        fs::create_dir(&directory).unwrap();
+        let mut names: Vec<String> = TARGETS
+            .iter()
+            .map(|(system, arch)| archive_name("0.2.0", system, arch))
+            .collect();
+        let mut sums = String::new();
+        for name in &names {
+            let contents = format!("fixture {name}");
+            fs::write(directory.join(name), &contents).unwrap();
+            sums.push_str(&format!(
+                "{}  {name}\n",
+                sha256::hex_digest(contents.as_bytes())
+            ));
+        }
+        fs::write(directory.join("SHA256SUMS"), sums).unwrap();
+        names.push("SHA256SUMS".to_string());
+        (directory, names)
+    }
+
+    fn stamped_files(&self) -> BTreeMap<String, String> {
+        [
+            "sdk/nodejs/package.json",
+            "sdk/python/pulumi_busbar/pulumi-plugin.json",
+            "sdk/go/busbar/pulumi-plugin.json",
+            "sdk/go/busbar/internal/pulumiVersion.go",
+        ]
+        .iter()
+        .map(|name| (name.to_string(), self.read(name)))
+        .collect()
+    }
+}
+
+/// The tag/API answers every provider-publication test shares.
+fn tagged(cmd: &Cmd) -> Option<Result<String, Error>> {
+    if cmd.starts_with(&["git", "ls-remote"]) {
+        return Some(ok("source\trefs/tags/v0.2.0"));
+    }
+    if cmd.starts_with(&["git", "rev-parse"]) {
+        return Some(ok("source"));
+    }
+    None
+}
+
+#[test]
+fn sdk_tag_commits_versioned_sources_and_never_moves_existing_tag() {
+    let f = Fixture::new();
+    f.init();
+    let source = f.git(&["rev-parse", "HEAD"]);
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.write("sdk/nodejs/bin/index.js", "build output");
+    f.write("sdk/nodejs/package.tgz", "packed output");
+    f.write("unrelated", "do not publish");
+    f.git(&["add", "unrelated"]);
+    release.publish_sdk("0.2.0").unwrap();
+    let remote = f.sdk_tag().split_whitespace().next().unwrap().to_string();
+    assert_ne!(remote, source);
+    assert_eq!(f.git(&["rev-parse", "refs/tags/v0.2.0"]), source);
+    assert_eq!(f.git(&["rev-parse", &format!("{remote}^")]), source);
+    let package =
+        json::parse(&f.git(&["show", &format!("{remote}:sdk/nodejs/package.json")])).unwrap();
+    assert_eq!(
+        package.get("version").and_then(Value::as_str),
+        Some("0.2.0")
+    );
+    assert!(f
+        .git(&[
+            "show",
+            &format!("{remote}:sdk/go/busbar/internal/pulumiVersion.go")
+        ])
+        .contains("semver.MustParse(\"0.2.0\")"));
+    let expected = Value::Object(vec![
+        ("name".to_string(), Value::str("busbar")),
+        (
+            "server".to_string(),
+            Value::str("github://api.github.com/getbusbar"),
+        ),
+        ("version".to_string(), Value::str("0.2.0")),
+    ]);
+    for manifest in [
+        "sdk/python/pulumi_busbar/pulumi-plugin.json",
+        "sdk/go/busbar/pulumi-plugin.json",
+    ] {
+        let published = json::parse(&f.git(&["show", &format!("{remote}:{manifest}")])).unwrap();
+        assert_eq!(published, expected, "{manifest}");
+    }
+    let paths = f.git(&["ls-tree", "-r", "--name-only", &remote]);
+    for absent in ["unrelated", "index.js", "package.tgz"] {
+        assert!(!paths.contains(absent), "{absent} published");
+    }
+    release.publish_sdk("0.2.0").unwrap(); // identical retry reuses the existing tag
+    f.write(
+        "sdk/go.mod",
+        "module github.com/getbusbar/pulumi-busbar/sdk\n\ngo 1.26\n",
+    );
+    refused(release.publish_sdk("0.2.0"), "refusing to replace");
+    assert_eq!(f.sdk_tag().split_whitespace().next(), Some(remote.as_str()));
+}
+
+fn gunzip(path: &Path) -> Vec<u8> {
+    let output = Command::new("gzip").arg("-dc").arg(path).output().unwrap();
+    assert!(output.status.success());
+    output.stdout
+}
+
+fn field(bytes: &[u8]) -> String {
+    let end = bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).trim().to_string()
+}
+
+fn octal(bytes: &[u8]) -> u64 {
+    u64::from_str_radix(&field(bytes), 8).unwrap()
+}
+
+struct TarMember {
+    name: String,
+    mode: u64,
+    uid: u64,
+    gid: u64,
+    mtime: u64,
+    uname: String,
+    gname: String,
+}
+
+fn tar_members(tar: &[u8]) -> Vec<TarMember> {
+    let mut members = Vec::new();
+    let mut offset = 0;
+    while offset + 512 <= tar.len() && tar[offset..offset + 512].iter().any(|&byte| byte != 0) {
+        let header = &tar[offset..offset + 512];
+        let stored: u32 = octal(&header[148..156]) as u32;
+        let computed: u32 = header
+            .iter()
+            .enumerate()
+            .map(|(index, &byte)| {
+                if (148..156).contains(&index) {
+                    32
+                } else {
+                    u32::from(byte)
+                }
+            })
+            .sum();
+        assert_eq!(stored, computed, "tar header checksum");
+        let size = octal(&header[124..136]) as usize;
+        members.push(TarMember {
+            name: field(&header[..100]),
+            mode: octal(&header[100..108]),
+            uid: octal(&header[108..116]),
+            gid: octal(&header[116..124]),
+            mtime: octal(&header[136..148]),
+            uname: field(&header[265..297]),
+            gname: field(&header[297..329]),
+        });
+        offset += 512 + size.div_ceil(512) * 512;
+    }
+    assert_eq!(tar.len() % 10240, 0, "tar is padded to whole records");
+    members
+}
+
+#[test]
+fn archives_match_downloader_layout_and_checksums() {
+    let f = Fixture::new();
+    f.write("LICENSE", "license");
+    let calls: RefCell<Vec<(String, String)>> = RefCell::new(Vec::new());
+    let root = f.root.clone();
+    let directory = f.root.join("dist");
+    let names = |directory: &Path| -> BTreeMap<String, Vec<u8>> {
+        fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    fs::read(entry.path()).unwrap(),
+                )
+            })
+            .collect()
+    };
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.starts_with(&["git", "status"]) || cmd.starts_with(&["git", "ls-files"]) {
+                return ok("");
+            }
+            if cmd.starts_with(&["git"]) {
+                return ok("source");
+            }
+            assert!(cmd.after("-ldflags").unwrap().contains(
+                "-X github.com/getbusbar/pulumi-busbar/provider/pkg/version.Version=0.2.0"
+            ));
+            assert_eq!(cmd.last(), "./cmd/pulumi-resource-busbar");
+            assert!(cmd.args.iter().any(|arg| arg == "-mod=readonly"));
+            assert_eq!(cmd.env_var("GOWORK"), Some("off"));
+            assert_eq!(cmd.env_var("GOFLAGS"), Some("-trimpath"));
+            let system = cmd.env_var("GOOS").unwrap().to_string();
+            let arch = cmd.env_var("GOARCH").unwrap().to_string();
+            match arch.as_str() {
+                "amd64" => assert_eq!(cmd.env_var("GOAMD64"), Some("v1")),
+                "arm64" => assert_eq!(cmd.env_var("GOARM64"), Some("v8.0")),
+                other => panic!("unexpected GOARCH {other}"),
+            }
+            assert_eq!(cmd.cwd, root.join("provider"));
+            assert_eq!(cmd.env_var("CGO_ENABLED"), Some("0"));
+            fs::write(cmd.after("-o").unwrap(), format!("{system}/{arch}")).unwrap();
+            calls.borrow_mut().push((system, arch));
+            ok("")
+        }),
+    );
+    release.archives("0.2.0", &directory).unwrap();
+    let first = names(&directory);
+    release.archives("0.2.0", &directory).unwrap();
+    assert!(first == names(&directory), "archives are not reproducible");
+    drop(release);
+    let calls = calls.into_inner();
+    assert_eq!(calls.len(), 12);
+    let built: BTreeSet<(String, String)> = calls.into_iter().collect();
+    let targets: BTreeSet<(String, String)> = TARGETS
+        .iter()
+        .map(|(system, arch)| (system.to_string(), arch.to_string()))
+        .collect();
+    assert_eq!(built, targets);
+    assert_eq!(TARGETS.len(), 6);
+    let sums = read(&directory.join("SHA256SUMS"));
+    let listed: Vec<&str> = sums
+        .lines()
+        .map(|line| line.split_whitespace().nth(1).unwrap())
+        .collect();
+    let expected: Vec<String> = TARGETS
+        .iter()
+        .map(|(system, arch)| archive_name("0.2.0", system, arch))
+        .collect();
+    assert_eq!(listed, expected);
+    for line in sums.lines() {
+        let (digest, name) = line.split_once("  ").unwrap();
+        let path = directory.join(name);
+        // Checked against the system tool, independently of the Rust SHA-256.
+        let shasum = Command::new("shasum")
+            .args(["-a", "256"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(shasum.status.success());
+        let reference = String::from_utf8_lossy(&shasum.stdout);
+        assert_eq!(reference.split_whitespace().next(), Some(digest), "{name}");
+        let binary = if name.contains("windows") {
+            "pulumi-resource-busbar.exe"
+        } else {
+            "pulumi-resource-busbar"
+        };
+        let compressed = fs::read(&path).unwrap();
+        assert_eq!(&compressed[..2], &[0x1fu8, 0x8b], "{name} is gzip");
+        assert_eq!(compressed[3] & 0x08, 0, "{name} stores no file name");
+        assert_eq!(&compressed[4..8], &[0u8; 4], "{name} gzip mtime");
+        let members = tar_members(&gunzip(&path));
+        let member_names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
+        assert_eq!(member_names, [binary, "LICENSE"]);
+        assert_eq!(members[0].mode, 0o755);
+        assert_eq!(members[1].mode, 0o644);
+        for member in &members {
+            assert_eq!(
+                (
+                    member.uid,
+                    member.gid,
+                    member.uname.as_str(),
+                    member.gname.as_str(),
+                    member.mtime
+                ),
+                (0, 0, "", "", 0)
+            );
+        }
+        // The system tar accepts the archive and extracts the same contents.
+        let listing = Command::new("tar").arg("-tzf").arg(&path).output().unwrap();
+        assert!(
+            listing.status.success(),
+            "{}",
+            String::from_utf8_lossy(&listing.stderr)
+        );
+        let listed: Vec<String> = String::from_utf8_lossy(&listing.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(listed, [binary, "LICENSE"]);
+    }
+}
+
+#[test]
+fn provider_publication_verifies_tag_and_never_clobbers_assets() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            calls.borrow_mut().push(cmd.args.clone());
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return command_error(cmd, "release not found\n");
+            }
+            ok("")
+        }),
+    );
+    release.publish_provider("0.2.0", &directory).unwrap();
+    drop(release);
+    let calls = calls.into_inner();
+    let create = calls
+        .iter()
+        .find(|call| {
+            call.starts_with(&[
+                "gh".to_string(),
+                "release".to_string(),
+                "create".to_string(),
+            ])
+        })
+        .expect("release created");
+    assert!(create.iter().any(|arg| arg == "--verify-tag"));
+    let uploads = calls
+        .iter()
+        .filter(|call| call.len() > 2 && call[..3] == ["gh", "release", "upload"])
+        .count();
+    assert_eq!(uploads, 7);
+    assert!(calls
+        .iter()
+        .all(|call| !call.iter().any(|arg| arg == "--clobber")));
+    assert_eq!(
+        calls.last().unwrap(),
+        &["gh", "release", "edit", "v0.2.0", "--draft=false"]
+    );
+
+    let first = names[0].clone();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return Ok(format!(
+                    r#"{{"assets": [{{"name": "{first}"}}], "isDraft": false}}"#
+                ));
+            }
+            if cmd.starts_with(&["gh", "release", "download"]) {
+                fs::write(
+                    Path::new(cmd.last()).join(&first),
+                    "existing different asset",
+                )
+                .unwrap();
+                return ok("");
+            }
+            panic!("unexpected mutation: {:?}", cmd.args);
+        }),
+    );
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        "refusing to replace",
+    );
+}
+
+#[test]
+fn provider_publication_reuses_identical_assets() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let downloads = Cell::new(0);
+    let assets: Vec<String> = names
+        .iter()
+        .map(|name| format!(r#"{{"name": "{name}"}}"#))
+        .collect();
+    let view = format!(r#"{{"assets": [{}], "isDraft": false}}"#, assets.join(", "));
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(&view);
+            }
+            if cmd.starts_with(&["gh", "release", "download"]) {
+                let name = cmd.after("--pattern").unwrap();
+                fs::copy(directory.join(name), Path::new(cmd.last()).join(name)).unwrap();
+                downloads.set(downloads.get() + 1);
+                return ok("");
+            }
+            panic!("unexpected mutation: {:?}", cmd.args);
+        }),
+    );
+    release.publish_provider("0.2.0", &directory).unwrap();
+    assert_eq!(downloads.get(), 7);
+}
+
+#[test]
+fn provider_publication_requires_matching_root_tag() {
+    let f = Fixture::new();
+    let (directory, _) = f.provider_assets();
+    for (local, remote, head) in [("tag", "tag", "other"), ("tag", "moved", "tag")] {
+        let mut release = Release::new(
+            &f.root,
+            mock(|cmd: &Cmd| {
+                if cmd.starts_with(&["git", "ls-remote"]) {
+                    return Ok(format!("{remote}\trefs/tags/v0.2.0"));
+                }
+                if cmd.is(&["git", "rev-parse", "refs/tags/v0.2.0"]) {
+                    return ok(local);
+                }
+                if cmd.is(&["git", "rev-parse", "refs/tags/v0.2.0^{commit}"]) {
+                    return ok("tag");
+                }
+                if cmd.is(&["git", "rev-parse", "HEAD"]) {
+                    return ok(head);
+                }
+                panic!("unexpected call: {:?}", cmd.args);
+            }),
+        );
+        refused(
+            release.publish_provider("0.2.0", &directory),
+            "root release tag",
+        );
+    }
+}
+
+#[test]
+fn provider_publication_surfaces_release_lookup_failures() {
+    let f = Fixture::new();
+    let (directory, _) = f.provider_assets();
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            calls.borrow_mut().push(cmd.args.clone());
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return command_error(cmd, "HTTP 502: Bad Gateway\n");
+            }
+            ok("")
+        }),
+    );
+    let result = release.publish_provider("0.2.0", &directory);
+    assert!(matches!(result, Err(Error::Command { .. })), "{result:?}");
+    drop(release);
+    assert!(calls.into_inner().iter().all(|call| !(call.len() > 2
+        && call[0] == "gh"
+        && call[1] == "release"
+        && call[2] != "view")));
+}
+
+#[test]
+fn run_reports_command_errors() {
+    let temporary = temp();
+    let cmd = Cmd {
+        args: ["git", "rev-parse", "refs/tags/missing"]
+            .map(str::to_string)
+            .to_vec(),
+        cwd: temporary.path().to_path_buf(),
+        env: Vec::new(),
+        quiet: true,
+    };
+    match system().run(&cmd) {
+        Err(Error::Command { stderr, code, .. }) => {
+            assert!(!stderr.trim().is_empty());
+            assert_ne!(code, Some(0));
+        }
+        other => panic!("expected a command error, got {other:?}"),
+    }
+}
+
+#[test]
+fn archives_require_the_release_tag_checkout() {
+    let f = Fixture::new();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok(if cmd.args[2].contains("refs/tags") {
+                    "tag"
+                } else {
+                    "other"
+                });
+            }
+            panic!("built from the wrong checkout: {:?}", cmd.args);
+        }),
+    );
+    refused(
+        release.archives("0.2.0", &f.root.join("dist")),
+        "root release tag",
+    );
+}
+
+#[test]
+fn sdk_publication_refuses_untracked_files() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.write(
+        "sdk/nodejs/.npmrc",
+        "//registry.npmjs.org/:_authToken=secret\n",
+    );
+    refused(release.publish_sdk("0.2.0"), "sdk/nodejs/.npmrc");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn sdk_publication_refuses_staged_new_files() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.write("sdk/python/.env", "BUSBAR_ADMIN_TOKEN=secret\n");
+    f.git(&["add", "-A"]);
+    refused(release.publish_sdk("0.2.0"), "sdk/python/.env");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn sdk_publication_refuses_renamed_or_deleted_files() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.git(&["config", "diff.renames", "true"]);
+    for change in ["rename", "delete"] {
+        let module = f.root.join("sdk/go.mod");
+        let moved = f.root.join("sdk/go.mod.moved");
+        if change == "rename" {
+            fs::rename(&module, &moved).unwrap();
+        } else {
+            fs::remove_file(&module).unwrap();
+        }
+        refused(release.publish_sdk("0.2.0"), "sdk/go.mod");
+        let _ = fs::remove_file(&moved);
+        f.git(&["checkout", "-q", "--", "sdk/go.mod"]);
+    }
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn missing_tool_is_a_refusal() {
+    let temporary = temp();
+    let mut runner = System {
+        env: vec![("PATH".to_string(), temporary.path().display().to_string())],
+    };
+    let cmd = Cmd {
+        args: ["gh", "release", "view", "v0.2.0"]
+            .map(str::to_string)
+            .to_vec(),
+        cwd: temporary.path().to_path_buf(),
+        env: Vec::new(),
+        quiet: false,
+    };
+    refused(runner.run(&cmd), "gh is not installed");
+}
+
+/// Real git, fake compiler; counts builds.
+fn git_with_fake_builds(builds: &Cell<usize>) -> impl FnMut(&Cmd) -> Result<String, Error> + '_ {
+    let mut real = system();
+    move |cmd: &Cmd| {
+        if cmd.starts_with(&["git"]) {
+            return real.run(cmd);
+        }
+        builds.set(builds.get() + 1);
+        fs::write(cmd.after("-o").unwrap(), "binary").unwrap();
+        ok("")
+    }
+}
+
+#[test]
+fn archives_name_hidden_changes_and_allow_vendored_modules() {
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let builds = Cell::new(0);
+    let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
+    f.write(
+        ".git/info/exclude",
+        "provider/vendor/\nprovider/zz_local.go\n",
+    );
+    f.write("provider/vendor/example.com/mod/mod.go", "package mod\n");
+    release.archives("0.2.0", &f.root.join("dist")).unwrap();
+    assert_eq!(builds.get(), 6);
+    f.write("provider/zz_local.go", "package busbar\n");
+    refused(
+        release.archives("0.2.0", &f.root.join("dist")),
+        "provider/zz_local.go",
+    );
+}
+
+#[test]
+fn provider_publication_refuses_unexpected_assets() {
+    let f = Fixture::new();
+    let (directory, _) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(r#"{"assets": [{"name": "debug.tar.gz"}], "isDraft": true}"#);
+            }
+            panic!("published a release with unexpected assets: {:?}", cmd.args);
+        }),
+    );
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        "debug.tar.gz",
+    );
+}
+
+fn run_cli(f: &Fixture, args: &[&str]) -> (i32, String, String) {
+    let mut release = f.release();
+    let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = cli(&args, &mut release, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    )
+}
+
+#[test]
+fn command_line_keeps_context_for_unexpected_errors() {
+    let f = Fixture::new();
+    f.init();
+    f.write("sdk/python/pulumi_busbar/pulumi-plugin.json", "{");
+    let (code, _, stderr) = run_cli(&f, &["prepare", "0.2.0"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("unexpected failure"), "{stderr}");
+    assert!(
+        stderr.contains("sdk/python/pulumi_busbar/pulumi-plugin.json"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("invalid JSON"), "{stderr}");
+}
+
+#[test]
+fn sdk_publication_requires_the_go_version_stamp() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.write(
+        "sdk/go/busbar/internal/pulumiVersion.go",
+        "var SdkVersion semver.Version = semver.Version{}\n",
+    );
+    refused(release.publish_sdk("0.2.0"), "prepare");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn sdk_publication_requires_the_published_root_tag() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    f.git(&["push", "-q", "origin", ":refs/tags/v0.2.0"]);
+    refused(release.publish_sdk("0.2.0"), "missing remote root tag");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn sdk_publication_ignores_branches_named_like_tags() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    // Delete the tag first: once the lookalike branch exists, git rejects
+    // refs/tags/v0.2.0 as an ambiguous push destination.
+    f.git(&["push", "-q", "origin", ":refs/tags/v0.2.0"]);
+    f.git(&["push", "-q", "origin", "HEAD:refs/heads/refs/tags/v0.2.0"]);
+    refused(release.publish_sdk("0.2.0"), "missing remote root tag");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn sdk_publication_requires_every_prepared_version() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    for relative in [
+        "sdk/nodejs/package.json",
+        "sdk/python/pulumi_busbar/pulumi-plugin.json",
+        "sdk/go/busbar/pulumi-plugin.json",
+    ] {
+        let stamped = f.read(relative);
+        let mut manifest = json::parse(&stamped).unwrap();
+        manifest.set("version", Value::str("0.1.0")).unwrap();
+        f.write(relative, &json::to_string_indent(&manifest, 2));
+        refused(release.publish_sdk("0.2.0"), "prepare");
+        f.write(relative, &stamped);
+    }
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn missing_tag_error_keeps_git_detail() {
+    let f = Fixture::new();
+    f.init();
+    match f.release().prepare("0.4.0") {
+        Err(Error::Refusal(message)) => {
+            let detail = message
+                .strip_prefix("missing root release tag v0.4.0: ")
+                .unwrap_or_else(|| panic!("{message}"));
+            assert!(
+                !detail.is_empty() && !detail.starts_with("git exited"),
+                "{message}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn sdk_publication_requires_prepared_versions() {
+    let f = Fixture::new();
+    f.init();
+    refused(f.release().publish_sdk("0.2.0"), "prepare");
+    assert_eq!(f.sdk_tag(), "");
+}
+
+#[test]
+fn prepare_validates_before_writing() {
+    let f = Fixture::new();
+    f.init();
+    f.git(&["tag", "v0.3.0"]);
+    let before = f.stamped_files();
+    let mut release = f.release();
+    refused(release.prepare("0.3.0"), "Python SDK");
+    assert_eq!(f.stamped_files(), before);
+    f.write("sdk/python/setup.py", "VERSION = \"0.3.0\"\n");
+    f.write("sdk/go/busbar/pulumi-plugin.json", "{");
+    assert!(matches!(release.prepare("0.3.0"), Err(Error::Failure(_))));
+    let mut expected = before.clone();
+    expected.insert(
+        "sdk/go/busbar/pulumi-plugin.json".to_string(),
+        "{".to_string(),
+    );
+    assert_eq!(f.stamped_files(), expected);
+    f.write(
+        "sdk/go/busbar/pulumi-plugin.json",
+        &before["sdk/go/busbar/pulumi-plugin.json"],
+    );
+    f.write(
+        "sdk/go/busbar/internal/pulumiVersion.go",
+        "package internal\n",
+    );
+    refused(release.prepare("0.3.0"), "Go SDK");
+    let mut expected = before.clone();
+    expected.insert(
+        "sdk/go/busbar/internal/pulumiVersion.go".to_string(),
+        "package internal\n".to_string(),
+    );
+    assert_eq!(f.stamped_files(), expected);
+}
+
+#[test]
+fn prepare_requires_the_release_tag_checkout() {
+    let f = Fixture::new();
+    f.init();
+    f.git(&["commit", "--allow-empty", "-qm", "after release"]);
+    let before = f.stamped_files();
+    let mut release = f.release();
+    refused(release.prepare("0.2.0"), "root release tag");
+    refused(release.prepare("0.4.0"), "root release tag");
+    assert_eq!(f.stamped_files(), before);
+}
+
+#[test]
+fn archives_reject_uncommitted_provider_sources() {
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let builds = Cell::new(0);
+    let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
+    f.write(
+        "provider/cmd/pulumi-resource-busbar/schema-embed.json",
+        r#"{"regenerated": true}"#,
+    );
+    release.archives("0.2.0", &f.root.join("dist")).unwrap();
+    assert_eq!(builds.get(), 6);
+    for edit in [
+        "provider/resources.go",
+        "provider/extra.go",
+        "LICENSE",
+        "provider/cmd/pulumi-resource-busbar/bridge-metadata.json",
+    ] {
+        f.write(edit, "changed");
+        refused(
+            release.archives("0.2.0", &f.root.join("dist")),
+            "differ from the root tag",
+        );
+        f.git(&["checkout", "-q", "--", "."]);
+        f.git(&["clean", "-qfd", "provider"]);
+    }
+    assert_eq!(builds.get(), 6);
+}
+
+#[test]
+fn failed_archives_rerun_removes_stale_checksums() {
+    let f = Fixture::new();
+    let directory = f.root.join("dist");
+    fs::create_dir(&directory).unwrap();
+    fs::write(directory.join("SHA256SUMS"), "stale\n").unwrap();
+    f.write("LICENSE", "license");
+    let builds = Cell::new(0);
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.starts_with(&["git", "status"]) || cmd.starts_with(&["git", "ls-files"]) {
+                return ok("");
+            }
+            if cmd.starts_with(&["git"]) {
+                return ok("source");
+            }
+            builds.set(builds.get() + 1);
+            if builds.get() == 3 {
+                return command_error(cmd, "");
+            }
+            fs::write(cmd.after("-o").unwrap(), "binary").unwrap();
+            ok("")
+        }),
+    );
+    let result = release.archives("0.2.0", &directory);
+    assert!(matches!(result, Err(Error::Command { .. })), "{result:?}");
+    assert!(!directory.join("SHA256SUMS").exists());
+}
+
+#[test]
+fn provider_publication_finalises_an_existing_draft() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let first = names[0].clone();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            calls.borrow_mut().push(cmd.args.clone());
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return Ok(format!(
+                    r#"{{"assets": [{{"name": "{first}"}}], "isDraft": true}}"#
+                ));
+            }
+            if cmd.starts_with(&["gh", "release", "download"]) {
+                fs::copy(directory.join(&first), Path::new(cmd.last()).join(&first)).unwrap();
+            }
+            ok("")
+        }),
+    );
+    release.publish_provider("0.2.0", &directory).unwrap();
+    drop(release);
+    let calls = calls.into_inner();
+    let uploads = calls
+        .iter()
+        .filter(|call| call.len() > 2 && call[..3] == ["gh", "release", "upload"])
+        .count();
+    assert_eq!(uploads, 6);
+    assert_eq!(
+        calls.last().unwrap(),
+        &["gh", "release", "edit", "v0.2.0", "--draft=false"]
+    );
+}
+
+#[test]
+fn archives_reject_hidden_provider_changes() {
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let mut real = system();
+    let mut release = Release::new(
+        &f.root,
+        mock(move |cmd: &Cmd| {
+            if cmd.starts_with(&["git"]) {
+                return real.run(cmd);
+            }
+            panic!("built hidden changes: {:?}", cmd.args);
+        }),
+    );
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        f.git(&["update-index", flag, "provider/resources.go"]);
+        f.write("provider/resources.go", "package busbar\n// local\n");
+        refused(
+            release.archives("0.2.0", &f.root.join("dist")),
+            "differ from the root tag",
+        );
+        f.git(&[
+            "update-index",
+            &flag.replace("--", "--no-"),
+            "provider/resources.go",
+        ]);
+        f.git(&["checkout", "-q", "--", "provider/resources.go"]);
+    }
+    f.write(".git/info/exclude", "provider/zz_local.go\n");
+    f.write("provider/zz_local.go", "package busbar\n");
+    refused(
+        release.archives("0.2.0", &f.root.join("dist")),
+        "differ from the root tag",
+    );
+}
+
+#[test]
+fn command_line_reports_refusals_plainly() {
+    let f = Fixture::new();
+    f.init();
+    for (arguments, message) in [
+        (["prepare", "v1.2.3"], "stable v0/v1 version"),
+        (["prepare", "1.2.3"], "missing root release tag v1.2.3"),
+    ] {
+        let (code, _, stderr) = run_cli(&f, &arguments);
+        assert_ne!(code, 0);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!stderr.contains("unexpected failure"), "{stderr}");
+    }
+}
+
+#[test]
+fn provider_publication_rejects_unverified_archives() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            panic!("published unverified assets: {:?}", cmd.args);
+        }),
+    );
+    let sums_path = directory.join("SHA256SUMS");
+    let archive = directory.join(&names[0]);
+    for corrupt in ["archive", "listing"] {
+        let sums = read(&sums_path);
+        if corrupt == "archive" {
+            fs::write(&archive, "truncated").unwrap();
+        } else {
+            fs::write(&sums_path, sums.split_once('\n').unwrap().1).unwrap();
+        }
+        refused(release.publish_provider("0.2.0", &directory), "SHA256SUMS");
+        fs::write(&sums_path, &sums).unwrap();
+        fs::write(&archive, format!("fixture {}", names[0])).unwrap();
+    }
+}
+
+#[test]
+fn rejects_unsupported_versions_and_stale_python_sdk() {
+    for version in [
+        "2.0.0",
+        "01.0.0",
+        "0.2.0-rc.1",
+        "0.2.0; echo bad",
+        "0.2",
+        "0.02.0",
+        "",
+    ] {
+        assert!(
+            matches!(validate_version(version), Err(Error::Refusal(_))),
+            "{version}"
+        );
+    }
+    for version in ["0.2.0", "1.0.0", "0.10.21"] {
+        assert!(validate_version(version).is_ok(), "{version}");
+    }
+    let f = Fixture::new();
+    f.init();
+    f.git(&["tag", "v0.3.0"]);
+    refused(f.release().prepare("0.3.0"), "Python SDK");
+}
