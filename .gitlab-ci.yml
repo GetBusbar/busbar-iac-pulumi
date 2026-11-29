@@ -13,6 +13,7 @@ default:
 
 variables:
   GIT_DEPTH: "1"
+  GOFLAGS: "-modcacherw" # the module cache stays writable, so the Mac slot sweep can remove it (infra 223324: read-only caches flooded the log cap)
 
 # Provider, Go SDK and repository (tools/sdk-tool) checks share one unprivileged arm pod.
 # Keep the existing 4Gi request / 6Gi limit until healthy peak samples justify a change.
@@ -31,8 +32,11 @@ ci:
 # job's build dir outside the checkout (gofmt and ./... never walk them); the runner removes it after the job.
 .go-setup:
   before_script:
+    - chmod -R u+w "$(dirname "$CI_BUILDS_DIR")"/w*/go-path 2>/dev/null || true # heal this Mac's slots that an older job left read-only
     - curl -fsSL --retry 3 -o $CI_BUILDS_DIR/go.tgz https://go.dev/dl/go1.26.11.darwin-arm64.tar.gz
     - echo "e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57  $CI_BUILDS_DIR/go.tgz" | shasum -a 256 -c -
     - mkdir -p $CI_BUILDS_DIR/go-tool && tar -C $CI_BUILDS_DIR/go-tool -xzf $CI_BUILDS_DIR/go.tgz && rm $CI_BUILDS_DIR/go.tgz
     - export PATH=$CI_BUILDS_DIR/go-tool/go/bin:$PATH GOTOOLCHAIN=local GOPATH=$CI_BUILDS_DIR/go-path GOCACHE=$CI_BUILDS_DIR/go-build
     - go version
+  after_script:
+    - chmod -R u+w "$CI_BUILDS_DIR/go-path" 2>/dev/null || true # leave the slot removable
