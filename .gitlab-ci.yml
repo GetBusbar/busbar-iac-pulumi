@@ -25,6 +25,7 @@ ci:
   extends: .go-setup
   stage: check
   script:
+    - 'case " $GOFLAGS " in *" -modcacherw "*) ;; *) echo "GOFLAGS lacks -modcacherw: go would leave a read-only module cache in the Mac slot ($CI_BUILDS_DIR/go-path), and the next job''s slot sweep floods Permission denied (infra 223324)"; exit 1;; esac'
     - sh ci/run.sh
 # The Mac host carries no Go: the sha256-pinned (go.dev) darwin-arm64 toolchain go.mod names, and every Go cache, in the
 # job's build dir outside the checkout (gofmt and ./... never walk them); the runner removes it after the job.
