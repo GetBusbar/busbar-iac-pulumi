@@ -1,0 +1,295 @@
+//! Post-processing must fail loudly when generated code no longer matches its anchors.
+
+mod common;
+
+use common::*;
+use sdk_tool::prepare::{prepare_go, prepare_nodejs, prepare_python};
+use std::path::{Path, PathBuf};
+
+type Step = fn(&Path) -> Result<(), String>;
+
+const SDKS: [(&str, Step); 3] = [
+    ("sdk/go", prepare_go),
+    ("sdk/nodejs", prepare_nodejs),
+    ("sdk/python", prepare_python),
+];
+
+fn copy(temporary: &TempDir, relative: &str) -> PathBuf {
+    let destination = temporary.path().join(relative);
+    copy_tree(
+        &root().join(relative),
+        &destination,
+        &["node_modules", "bin", "__pycache__"],
+    );
+    destination
+}
+
+#[test]
+fn committed_sdks_are_already_prepared() {
+    for (relative, step) in SDKS {
+        let temporary = temp();
+        let directory = copy(&temporary, relative);
+        let before = snapshot(&directory);
+        step(&directory).unwrap_or_else(|error| panic!("{relative}: {error}"));
+        assert!(
+            before == snapshot(&directory),
+            "{relative} changed when prepared again"
+        );
+    }
+}
+
+type Edits = Vec<(String, Vec<(String, String)>)>;
+
+fn edit(prepared: &str, generated: &str) -> (String, String) {
+    (prepared.to_string(), generated.to_string())
+}
+
+/// The committed SDK with selected edits undone to the generator's stock text.
+fn regenerate(temporary: &TempDir, relative: &str, stock: &Edits) -> PathBuf {
+    let directory = copy(temporary, relative);
+    for (path, edits) in stock {
+        let mut source = read(&directory.join(path));
+        for (prepared, generated) in edits {
+            assert!(
+                source.contains(prepared.as_str()),
+                "{path} lacks {prepared:?}"
+            );
+            source = source.replace(prepared.as_str(), generated);
+        }
+        write(&directory.join(path), &source);
+    }
+    directory
+}
+
+fn go_stock() -> Edits {
+    let mut go: Edits = vec![(
+        "busbar/config/config.go".to_string(),
+        vec![
+            edit(
+                "func GetClientKeyPem(ctx *pulumi.Context) pulumi.StringOutput {",
+                "func GetClientKeyPem(ctx *pulumi.Context) string {",
+            ),
+            edit(
+                "config.GetSecret(ctx, \"busbar:clientKeyPem\")",
+                "config.Get(ctx, \"busbar:clientKeyPem\")",
+            ),
+            edit(
+                "func GetToken(ctx *pulumi.Context) pulumi.StringOutput {",
+                "func GetToken(ctx *pulumi.Context) string {",
+            ),
+            edit(
+                "config.TrySecret(ctx, \"busbar:token\")",
+                "config.Try(ctx, \"busbar:token\")",
+            ),
+            edit(
+                "return pulumi.ToSecret(value).(pulumi.StringOutput)",
+                "return value",
+            ),
+        ],
+    )];
+    let copy_args = edit(
+        "\tif args != nil {\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n",
+        "",
+    );
+    let copy_opts = edit(
+        "opts = append(opts[:len(opts):len(opts)], secrets)",
+        "opts = append(opts, secrets)",
+    );
+    go.push((
+        "busbar/provider.go".to_string(),
+        vec![copy_args.clone(), copy_opts.clone()],
+    ));
+    for (name, filename) in [
+        ("Config", "config.go"),
+        ("Hook", "hook.go"),
+        ("VirtualKey", "virtualKey.go"),
+    ] {
+        let mut edits = vec![copy_opts.clone()];
+        if name != "VirtualKey" {
+            edits.push(copy_args.clone());
+        }
+        edits.push(edit(
+            &format!("{name}Array{{resource}} // resource is returned by New{name}."),
+            &format!("{name}Array{{ {name}Args{{...}} }}"),
+        ));
+        edits.push(edit(
+            &format!("{name}Map{{\"key\": resource}} // resource is returned by New{name}."),
+            &format!("{name}Map{{ \"key\": {name}Args{{...}} }}"),
+        ));
+        go.push((format!("busbar/{filename}"), edits));
+    }
+    go
+}
+
+fn nodejs_stock() -> Edits {
+    vec![
+        (
+            "config/vars.ts".to_string(),
+            vec![
+                edit(
+                    "export declare const clientKeyPem: pulumi.Output<string> | undefined;",
+                    "export declare const clientKeyPem: string | undefined;",
+                ),
+                edit("__config.getSecret(\"clientKeyPem\")", "__config.get(\"clientKeyPem\")"),
+                edit(
+                    "export declare const token: pulumi.Output<string> | undefined;",
+                    "export declare const token: string | undefined;",
+                ),
+                edit(
+                    "const value = __config.getSecret(\"token\");\n        if (value !== undefined) { return value; }\n        const env = utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n        return env === undefined ? undefined : pulumi.secret(env);",
+                    "return __config.get(\"token\") ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
+                ),
+            ],
+        ),
+        (
+            "provider.ts".to_string(),
+            vec![edit(
+                "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
+                "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
+            )],
+        ),
+    ]
+}
+
+fn python_stock() -> Edits {
+    vec![
+        (
+            "pulumi_busbar/config/__init__.pyi".to_string(),
+            vec![
+                edit("client_key_pem: Optional[pulumi.Output[str]]", "clientKeyPem: Optional[str]"),
+                edit("token: Optional[pulumi.Output[str]]", "token: Optional[str]"),
+            ],
+        ),
+        (
+            "pulumi_busbar/config/vars.py".to_string(),
+            vec![
+                edit(
+                    "def client_key_pem(self) -> Optional[pulumi.Output[str]]:",
+                    "def client_key_pem(self) -> Optional[str]:",
+                ),
+                edit("__config__.get_secret('clientKeyPem')", "__config__.get('clientKeyPem')"),
+                edit(
+                    "def token(self) -> Optional[pulumi.Output[str]]:",
+                    "def token(self) -> Optional[str]:",
+                ),
+                edit(
+                    "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
+                    "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
+                ),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn rewrites_apply_to_generator_output() {
+    for ((relative, step), stock) in
+        SDKS.into_iter()
+            .zip([go_stock(), nodejs_stock(), python_stock()])
+    {
+        let temporary = temp();
+        let directory = regenerate(&temporary, relative, &stock);
+        step(&directory).unwrap_or_else(|error| panic!("{relative}: {error}"));
+        for (path, _) in &stock {
+            assert_eq!(
+                read(&directory.join(path)),
+                read(&root().join(relative).join(path)),
+                "{relative}/{path}"
+            );
+        }
+    }
+}
+
+fn replace_in(path: &Path, old: &str, new: &str) {
+    let source = read(path);
+    assert!(source.contains(old), "{} lacks {old:?}", path.display());
+    write(path, &source.replace(old, new));
+}
+
+#[test]
+fn go_secret_accessor_change_fails() {
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/go");
+    replace_in(
+        &directory.join("busbar/config/config.go"),
+        "config.GetSecret(ctx, \"busbar:clientKeyPem\")",
+        "config.Require(ctx, \"busbar:clientKeyPem\")",
+    );
+    let error = prepare_go(&directory).unwrap_err();
+    assert!(error.contains("clientKeyPem"), "{error}");
+}
+
+#[test]
+fn go_token_rewrite_stays_inside_get_token() {
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/go");
+    let path = directory.join("busbar/config/config.go");
+    let later =
+        "\nfunc GetUser(ctx *pulumi.Context) string {\n\tvar value string\n\treturn value\n}\n";
+    write(&path, &(read(&path) + later));
+    prepare_go(&directory).unwrap();
+    assert!(read(&path).ends_with(later));
+}
+
+#[test]
+fn nodejs_secret_accessor_change_fails() {
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/nodejs");
+    replace_in(
+        &directory.join("config/vars.ts"),
+        "__config.getSecret(\"clientKeyPem\")",
+        "__config.require(\"clientKeyPem\")",
+    );
+    let error = prepare_nodejs(&directory).unwrap_err();
+    assert!(error.contains("clientKeyPem"), "{error}");
+}
+
+#[test]
+fn python_secret_accessor_change_fails() {
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/python");
+    replace_in(
+        &directory.join("pulumi_busbar/config/vars.py"),
+        "__config__.get_secret('clientKeyPem')",
+        "__config__.require('clientKeyPem')",
+    );
+    let error = prepare_python(&directory).unwrap_err();
+    assert!(error.contains("clientKeyPem"), "{error}");
+}
+
+#[test]
+fn python_missing_config_class_fails_clearly() {
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/python");
+    replace_in(
+        &directory.join("pulumi_busbar/config/vars.py"),
+        "class _ExportableConfig",
+        "class _RenamedConfig",
+    );
+    let error = prepare_python(&directory).unwrap_err();
+    assert!(error.contains("_ExportableConfig"), "{error}");
+}
+
+#[test]
+fn python_stub_names_follow_runtime_accessors() {
+    // The generator names stub declarations after config keys; the runtime
+    // property names win.
+    let temporary = temp();
+    let directory = copy(&temporary, "sdk/python");
+    let stub = directory.join("pulumi_busbar/config/__init__.pyi");
+    replace_in(
+        &stub,
+        "ca_cert_pem: Optional[str]",
+        "caCertPem: Optional[str]",
+    );
+    replace_in(
+        &stub,
+        "client_cert_pem: Optional[str]",
+        "clientCertPem: Optional[str]",
+    );
+    prepare_python(&directory).unwrap();
+    assert_eq!(
+        read(&stub),
+        read(&root().join("sdk/python/pulumi_busbar/config/__init__.pyi"))
+    );
+}
