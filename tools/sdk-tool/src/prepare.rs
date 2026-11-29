@@ -1,15 +1,324 @@
-//! Post-process generated SDKs (not yet ported).
+//! Post-process generated SDKs: preserve secret config accessors, caller-owned
+//! constructor inputs, config type stubs and package layout. Every edit fails
+//! loudly when the generated code no longer has the shape it rewrites.
 
+use crate::json::{self, Value};
+use std::fs;
 use std::path::Path;
 
-pub fn prepare_go(_directory: &Path) -> Result<(), String> {
-    Err("not yet ported".to_string())
+fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-pub fn prepare_nodejs(_directory: &Path) -> Result<(), String> {
-    Err("not yet ported".to_string())
+fn write(path: &Path, contents: &str) -> Result<(), String> {
+    fs::write(path, contents).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-pub fn prepare_python(_directory: &Path) -> Result<(), String> {
-    Err("not yet ported".to_string())
+/// Apply one post-processing edit, or fail if the generated code changed shape.
+fn rewrite(source: &str, old: &str, new: &str, sdk: &str) -> Result<String, String> {
+    if source.contains(old) {
+        return Ok(source.replace(old, new));
+    }
+    if source.contains(new) {
+        return Ok(source.to_string());
+    }
+    Err(format!("generated {sdk} SDK no longer contains {old:?}"))
+}
+
+/// Preserve secrets and caller-owned inputs in the generated Go SDK.
+pub fn prepare_go(directory: &Path) -> Result<(), String> {
+    let go = |source: &str, old: &str, new: &str| rewrite(source, old, new, "Go");
+    let path = directory.join("busbar/config/config.go");
+    let mut source = read(&path)?;
+    source = go(
+        &source,
+        "func GetClientKeyPem(ctx *pulumi.Context) string {",
+        "func GetClientKeyPem(ctx *pulumi.Context) pulumi.StringOutput {",
+    )?;
+    source = go(
+        &source,
+        "config.Get(ctx, \"busbar:clientKeyPem\")",
+        "config.GetSecret(ctx, \"busbar:clientKeyPem\")",
+    )?;
+    source = go(
+        &source,
+        "func GetToken(ctx *pulumi.Context) string {",
+        "func GetToken(ctx *pulumi.Context) pulumi.StringOutput {",
+    )?;
+    source = go(
+        &source,
+        "config.Try(ctx, \"busbar:token\")",
+        "config.TrySecret(ctx, \"busbar:token\")",
+    )?;
+    // Only GetToken's own `return value` becomes a secret.
+    let start = source
+        .find("func GetToken(")
+        .ok_or_else(|| "generated Go SDK no longer defines GetToken".to_string())?;
+    let end = source[start..]
+        .find("\n}\n")
+        .map(|offset| start + offset)
+        .ok_or_else(|| "generated Go SDK GetToken has no closing brace".to_string())?;
+    let body = go(
+        &source[start..end],
+        "return value",
+        "return pulumi.ToSecret(value).(pulumi.StringOutput)",
+    )?;
+    source = format!("{}{}{}", &source[..start], body, &source[end..]);
+    write(&path, &source)?;
+    for (name, filename) in [
+        ("Provider", "provider.go"),
+        ("Config", "config.go"),
+        ("Hook", "hook.go"),
+        ("VirtualKey", "virtualKey.go"),
+    ] {
+        let path = directory.join("busbar").join(filename);
+        let mut source = read(&path)?;
+        if name != "VirtualKey" {
+            let anchor = format!(
+                "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args == nil {{"
+            );
+            let replacement = format!(
+                "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args != nil {{\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}}\n\tif args == nil {{"
+            );
+            source = go(&source, &anchor, &replacement)?;
+        }
+        // Limit capacity so append never writes into caller-owned options.
+        source = go(
+            &source,
+            "opts = append(opts, secrets)",
+            "opts = append(opts[:len(opts):len(opts)], secrets)",
+        )?;
+        if name != "Provider" {
+            source = go(
+                &source,
+                &format!("{name}Array{{ {name}Args{{...}} }}"),
+                &format!("{name}Array{{resource}} // resource is returned by New{name}."),
+            )?;
+            source = go(
+                &source,
+                &format!("{name}Map{{ \"key\": {name}Args{{...}} }}"),
+                &format!("{name}Map{{\"key\": resource}} // resource is returned by New{name}."),
+            )?;
+        }
+        write(&path, &source)?;
+    }
+    Ok(())
+}
+
+const NODE_BUILD: &str = r#"node -e "require('fs').rmSync('bin', {recursive: true, force: true})" && tsc && node -e "require('fs').copyFileSync('package.json', 'bin/package.json')""#;
+
+/// Prepare the generated Node.js package layout and secret config accessors.
+pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
+    let node = |source: &str, old: &str, new: &str| rewrite(source, old, new, "Node.js");
+    let path = directory.join("package.json");
+    let context = |error: String| format!("{}: {error}", path.display());
+    let mut package = json::parse(&read(&path)?).map_err(context)?;
+    package
+        .set("main", Value::str("bin/index.js"))
+        .map_err(context)?;
+    package
+        .set("types", Value::str("bin/index.d.ts"))
+        .map_err(context)?;
+    package
+        .set(
+            "files",
+            Value::Array(vec![Value::str("bin"), Value::str("README.md")]),
+        )
+        .map_err(context)?;
+    if package.get("scripts").is_none() {
+        package
+            .set("scripts", Value::Object(Vec::new()))
+            .map_err(context)?;
+    }
+    let scripts = package
+        .get_mut("scripts")
+        .ok_or_else(|| context("no scripts object".to_string()))?;
+    // Clear old compiler output so modules removed from the SDK are not packed.
+    scripts
+        .set("build", Value::str(NODE_BUILD))
+        .map_err(context)?;
+    scripts
+        .set("prepack", Value::str("npm run build"))
+        .map_err(context)?;
+    scripts
+        .set(
+            "test",
+            Value::str("npm run build && node --test tests/virtualKey.test.js"),
+        )
+        .map_err(context)?;
+    write(&path, &(json::to_string_indent(&package, 4) + "\n"))?;
+
+    let config_path = directory.join("config/vars.ts");
+    let mut config = read(&config_path)?;
+    for name in ["token", "clientKeyPem"] {
+        config = node(
+            &config,
+            &format!("export declare const {name}: string | undefined;"),
+            &format!("export declare const {name}: pulumi.Output<string> | undefined;"),
+        )?;
+    }
+    config = node(
+        &config,
+        "__config.get(\"clientKeyPem\")",
+        "__config.getSecret(\"clientKeyPem\")",
+    )?;
+    config = node(
+        &config,
+        "return __config.get(\"token\") ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
+        "const value = __config.getSecret(\"token\");\n        if (value !== undefined) { return value; }\n        const env = utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n        return env === undefined ? undefined : pulumi.secret(env);",
+    )?;
+    write(&config_path, &config)?;
+
+    // The explicit provider must keep its environment token secret, like the Go
+    // and Python constructors do.
+    let provider_path = directory.join("provider.ts");
+    let provider = node(
+        &read(&provider_path)?,
+        "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
+        "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
+    )?;
+    write(&provider_path, &provider)
+}
+
+/// The methods of the generated `_ExportableConfig` class, as (name, text).
+/// Returns None when the class is missing.
+fn exportable_config_methods(source: &str) -> Option<Vec<(String, String)>> {
+    let lines: Vec<&str> = source.lines().collect();
+    let start = lines.iter().position(|line| {
+        line.strip_prefix("class _ExportableConfig")
+            .is_some_and(|rest| rest.starts_with('(') || rest.starts_with(':'))
+    })?;
+    let mut methods: Vec<(String, String)> = Vec::new();
+    let mut body_indent: Option<usize> = None;
+    let mut current: Option<(String, String)> = None;
+    for line in &lines[start + 1..] {
+        if line.trim().is_empty() {
+            if let Some((_, text)) = current.as_mut() {
+                text.push('\n');
+            }
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            break;
+        }
+        let body = *body_indent.get_or_insert(indent);
+        if indent <= body {
+            if let Some(method) = current.take() {
+                methods.push(method);
+            }
+            if indent == body {
+                if let Some(rest) = line.trim_start().strip_prefix("def ") {
+                    let name = rest.split('(').next().unwrap_or("").trim().to_string();
+                    current = Some((name, String::new()));
+                }
+            }
+        }
+        if let Some((_, text)) = current.as_mut() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    if let Some(method) = current.take() {
+        methods.push(method);
+    }
+    Some(methods)
+}
+
+/// The string-literal first arguments of `__config__.<accessor>(...)` calls.
+fn config_keys(text: &str) -> Vec<String> {
+    const CALLEE: &str = "__config__.";
+    let mut keys = Vec::new();
+    let mut rest = text;
+    while let Some(index) = rest.find(CALLEE) {
+        let preceded_by_name = rest[..index].chars().next_back().is_some_and(|character| {
+            character.is_alphanumeric() || character == '_' || character == '.'
+        });
+        let after = &rest[index + CALLEE.len()..];
+        rest = after;
+        if preceded_by_name {
+            continue;
+        }
+        let accessor = after
+            .find(|character: char| !(character.is_alphanumeric() || character == '_'))
+            .unwrap_or(after.len());
+        if accessor == 0 {
+            continue;
+        }
+        let Some(arguments) = after[accessor..].trim_start().strip_prefix('(') else {
+            continue;
+        };
+        let arguments = arguments.trim_start();
+        let quote = match arguments.chars().next() {
+            Some(quote @ ('\'' | '"')) => quote,
+            _ => continue,
+        };
+        let literal = &arguments[1..];
+        if let Some(end) = literal.find(quote) {
+            keys.push(literal[..end].to_string());
+        }
+    }
+    keys
+}
+
+/// Rename stub declarations `<key>:` to `<name>:` at the start of a line.
+fn rename_declaration(stub: &str, key: &str, name: &str) -> String {
+    let old = format!("{key}:");
+    let mut out = String::with_capacity(stub.len());
+    for line in stub.split_inclusive('\n') {
+        match line.strip_prefix(old.as_str()) {
+            Some(rest) => {
+                out.push_str(name);
+                out.push(':');
+                out.push_str(rest);
+            }
+            None => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// Align generated Python config stubs with the runtime and keep secret outputs.
+pub fn prepare_python(directory: &Path) -> Result<(), String> {
+    let python = |source: &str, old: &str, new: &str| rewrite(source, old, new, "Python");
+    let config = directory.join("pulumi_busbar/config");
+    let runtime_path = config.join("vars.py");
+    let mut source = read(&runtime_path)?;
+    let stub_path = config.join("__init__.pyi");
+    let mut stub = read(&stub_path)?;
+    let methods = exportable_config_methods(&source)
+        .ok_or_else(|| "generated Python SDK no longer defines _ExportableConfig".to_string())?;
+    for (name, text) in &methods {
+        for key in config_keys(text) {
+            stub = rename_declaration(&stub, &key, name);
+        }
+    }
+    for name in ["token", "client_key_pem"] {
+        stub = python(
+            &stub,
+            &format!("{name}: Optional[str]"),
+            &format!("{name}: Optional[pulumi.Output[str]]"),
+        )?;
+    }
+    write(&stub_path, &stub)?;
+    for name in ["token", "client_key_pem"] {
+        source = python(
+            &source,
+            &format!("def {name}(self) -> Optional[str]:"),
+            &format!("def {name}(self) -> Optional[pulumi.Output[str]]:"),
+        )?;
+    }
+    source = python(
+        &source,
+        "__config__.get('clientKeyPem')",
+        "__config__.get_secret('clientKeyPem')",
+    )?;
+    source = python(
+        &source,
+        "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
+        "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
+    )?;
+    write(&runtime_path, &source)?;
+    let readme = read(&directory.join("pulumi_busbar/README.md"))?;
+    write(&directory.join("README.md"), &readme)
 }
