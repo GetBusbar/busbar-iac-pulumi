@@ -83,12 +83,13 @@ local `replace` directive. The upstream provider's implementation lives in an
 (`provider/shim/busbarshim`) whose import path descends from the upstream module
 root is used to expose `provider.New` to the bridge.
 
-Generation requires Go 1.26, Python 3, and the Pulumi CLI version pinned by
-`github.com/pulumi/pulumi/pkg/v3` in `provider/go.mod`. Run
-`python3 scripts/check_pulumi.py --required-version` to print the required CLI
-version. The bridge delegates SDK generation to this external CLI; Make checks
-its version before writing generated files. Post-processing (`scripts/prepare_*.py`)
-preserves SDK secret accessors, caller-owned constructor arguments, configuration
+Generation requires Go 1.26, a Rust toolchain (cargo), and the Pulumi CLI version
+pinned by `github.com/pulumi/pulumi/pkg/v3` in `provider/go.mod`. Run
+`cargo run --locked --manifest-path tools/sdk-tool/Cargo.toml -- check-pulumi --required-version`
+to print the required CLI version. The bridge delegates SDK generation to this
+external CLI; Make checks its version before writing generated files.
+Post-processing (`sdk-tool prepare-go|prepare-nodejs|prepare-python`, from the
+std-only Rust crate in `tools/sdk-tool`) preserves SDK secret accessors, caller-owned constructor arguments, configuration
 type stubs, and package layout after regeneration, and fails if the generated code
 no longer matches what it rewrites.
 
@@ -101,15 +102,16 @@ make drift         # regenerate everything and fail if the tree is dirty
 ## Releases
 
 No automation runs on tags in this repository. A release is cut from a checkout
-of the stable `v0.x.y` or `v1.x.y` root tag with `scripts/release.py`; every
-step refuses to run unless `HEAD` is that tag:
+of the stable `v0.x.y` or `v1.x.y` root tag with `sdk-tool release`
+(`tools/sdk-tool`); every step refuses to run unless `HEAD` is that tag:
 
 ```bash
 make build VERSION="$VERSION"
-python3 scripts/release.py prepare "$VERSION"           # stamp SDK versions
-python3 scripts/release.py archives "$VERSION"          # cross-compile into dist/provider
-python3 scripts/release.py publish-sdk "$VERSION"       # sdk/vVERSION Go module tag
-python3 scripts/release.py publish-provider "$VERSION"  # GitHub release assets (gh); publishes the release
+release() { cargo run --quiet --locked --manifest-path tools/sdk-tool/Cargo.toml -- release "$@"; }
+release prepare "$VERSION"           # stamp SDK versions
+release archives "$VERSION"          # cross-compile into dist/provider
+release publish-sdk "$VERSION"       # sdk/vVERSION Go module tag
+release publish-provider "$VERSION"  # GitHub release assets (gh); publishes the release
 ```
 
 The archives cover Linux, macOS, and Windows on amd64 and arm64 and use Pulumi's

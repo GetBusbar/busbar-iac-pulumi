@@ -1,24 +1,85 @@
-//! Keep the external SDK generator aligned with the provider's Pulumi pin (not yet ported).
+//! Keep the external SDK generator aligned with the provider's Pulumi pin.
 
 use std::ffi::OsStr;
+use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 pub const PIN: &str = "github.com/pulumi/pulumi/pkg/v3";
 
-pub fn required_version(_go_mod: &Path) -> Result<String, String> {
-    Err("not yet ported".to_string())
+/// The version `go_mod` pins for github.com/pulumi/pulumi/pkg/v3, e.g. "v3.251.0".
+pub fn required_version(go_mod: &Path) -> Result<String, String> {
+    let text =
+        fs::read_to_string(go_mod).map_err(|error| format!("{}: {error}", go_mod.display()))?;
+    find_pin(&text).ok_or_else(|| format!("{} does not pin {PIN}", go_mod.display()))
 }
 
-pub fn pulumi_version(_program: &OsStr) -> Result<String, String> {
-    Err("not yet ported".to_string())
+fn find_pin(text: &str) -> Option<String> {
+    let mut start = 0;
+    while let Some(index) = text[start..].find(PIN) {
+        let after = &text[start + index + PIN.len()..];
+        let rest = after.trim_start();
+        if rest.len() < after.len() && rest.starts_with('v') {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            if end > 1 {
+                return Some(rest[..end].to_string());
+            }
+        }
+        start += index + PIN.len();
+    }
+    None
 }
 
-pub fn check_version(_expected: &str, _actual: Result<String, String>) -> Result<(), String> {
-    Err("not yet ported".to_string())
+/// Run `<program> version`; Err describes why no version is available.
+pub fn pulumi_version(program: &OsStr) -> Result<String, String> {
+    let output = Command::new(program)
+        .arg("version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "`{} version` failed: {}",
+            program.to_string_lossy(),
+            output.status
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-pub fn cli(_args: &[String], _root: &Path, _out: &mut dyn Write, err: &mut dyn Write) -> i32 {
-    let _ = writeln!(err, "check-pulumi: not yet ported");
-    1
+/// Ok when `actual` is exactly `expected`; Err is the operator message.
+pub fn check_version(expected: &str, actual: Result<String, String>) -> Result<(), String> {
+    let actual = actual.unwrap_or_else(|error| format!("unavailable ({error})"));
+    if actual == expected {
+        return Ok(());
+    }
+    Err(format!(
+        "SDK generation requires Pulumi CLI {expected} (provider/go.mod); found {actual}. \
+         Install that version and put it on PATH."
+    ))
+}
+
+/// `check-pulumi [--required-version]`, returning the process exit code.
+pub fn cli(args: &[String], root: &Path, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let go_mod = root.join("provider/go.mod");
+    let expected = match required_version(&go_mod) {
+        Ok(version) => version,
+        Err(error) => {
+            let _ = writeln!(err, "check-pulumi: {error}");
+            return 1;
+        }
+    };
+    if args.len() == 1 && args[0] == "--required-version" {
+        let _ = writeln!(out, "{}", expected.strip_prefix('v').unwrap_or(&expected));
+        return 0;
+    }
+    match check_version(&expected, pulumi_version(OsStr::new("pulumi"))) {
+        Ok(()) => 0,
+        Err(message) => {
+            let _ = writeln!(err, "{message}");
+            1
+        }
+    }
 }

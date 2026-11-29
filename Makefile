@@ -13,6 +13,9 @@ SCHEMA_EMBED    := $(PROVIDER_PATH)/cmd/$(PROVIDER)/schema-embed.json
 # Repository-local tools: an installed dev plugin on PATH would shadow released plugins.
 BIN             := $(CURDIR)/bin
 
+# Generation checks, SDK post-processing and release steps (std-only Rust).
+SDK_TOOL        := cargo run --quiet --locked --manifest-path tools/sdk-tool/Cargo.toml --
+
 LDFLAGS         := -X $(PROJECT)/provider/pkg/version.Version=$(VERSION)
 
 .PHONY: default ensure tfgen provider build_sdks build_nodejs build_python build_go \
@@ -28,7 +31,7 @@ tfgen:: ## Build the pulumi-tfgen-busbar binary
 	cd $(PROVIDER_PATH) && go build -o $(BIN)/$(TFGEN) -ldflags "$(LDFLAGS)" ./cmd/$(TFGEN)
 
 check_pulumi:: ## Check the pinned Pulumi CLI before generating files
-	python3 scripts/check_pulumi.py
+	$(SDK_TOOL) check-pulumi
 
 schema:: check_pulumi tfgen ## Generate the Pulumi Package Schema (schema.json)
 	$(BIN)/$(TFGEN) schema --out $(PROVIDER_PATH)/cmd/$(PROVIDER)
@@ -45,15 +48,15 @@ build_sdks:: build_nodejs build_python build_go ## Generate all language SDKs
 
 build_nodejs:: schema ## Generate the TypeScript/JavaScript SDK
 	$(BIN)/$(TFGEN) nodejs --out sdk/nodejs
-	python3 scripts/prepare_nodejs.py sdk/nodejs
+	$(SDK_TOOL) prepare-nodejs sdk/nodejs
 
 build_python:: schema ## Generate the Python SDK
 	$(BIN)/$(TFGEN) python --out sdk/python
-	python3 scripts/prepare_python.py sdk/python
+	$(SDK_TOOL) prepare-python sdk/python
 
 build_go:: schema ## Generate the Go SDK
 	$(BIN)/$(TFGEN) go --out sdk/go
-	python3 scripts/prepare_go.py sdk/go
+	$(SDK_TOOL) prepare-go sdk/go
 
 # ---------------------------------------------------------------------------
 # Housekeeping.
