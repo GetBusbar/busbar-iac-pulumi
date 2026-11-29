@@ -4,11 +4,11 @@ workflow:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
 
-# The shared settings, job classes (.native, .linux) and caches (.trusted-cache), at a busbar-ci main commit.
+# The shared settings, job classes (.native), caches (.trusted-cache) and the live host (.live-host), at a busbar-ci main commit.
 include:
   - project: GetBusbar/busbar-ci
-    ref: 0cafc9ee25eed4ca20d570b586914bee435108ef
-    file: [templates/base.yml, templates/cache.yml]
+    ref: 036fd106183c72eb93d0e721bb20034a0dc36c7d
+    file: [templates/live-host.yml] # it brings templates/base.yml and templates/cache.yml
 
 stages: [check]
 
@@ -61,40 +61,28 @@ drift:
   artifacts: {when: on_failure, expire_in: 3 days, paths: [provider/cmd/pulumi-resource-busbar/schema-embed.json, provider/cmd/pulumi-resource-busbar/bridge-metadata.json, sdk/]} # the regenerated tree, to commit
 
 # Live integration: a real busbar, the engine's published latest-green default distribution (busbar-product), booted by the Go TestMain
-# (provider/tests/host_test.go) with fixture plugins built here from their own repositories at the commits below, packed
-# and signed with a key made for the run. The pulumi CLI drives a Pulumi YAML program through create, update, refresh,
-# preview (no drift), import and destroy with the provider built from this commit, asserting on the gateway's own
-# state through the admin API at every step; the host is stopped after.
-integration: # linux: runs the engine's published Linux binary and the Linux plugin images it loads
-  extends: [.linux, .trusted-cache]
+# (provider/tests/host_test.go). busbar-ci .live-host fetches busbar-product-x86_64 and busbar-plugin-pack-x86_64 at latest-green
+# (sha256-checked), builds the webrequest fixture hook and sets BUSBAR_HOST_BIN, BUSBAR_PLUGIN_PACK and BUSBAR_FIXTURES; the
+# TestMain packs and signs the fixture with a key made for the run. The pulumi CLI drives a Pulumi YAML program through create,
+# update, refresh, preview (no drift), import and destroy with the provider built from this commit, asserting on the gateway's
+# own state through the admin API at every step; the host is stopped after.
+integration: # linux: runs the engine's published Linux binary and the Linux plugin image it loads (.live-host, the x86 pool)
+  extends: .live-host
   stage: check
-  needs: []
-  timeout: 60m
+  timeout: 15m
   variables:
-    BUSBAR_JOB_SIZE: M # fixture plugin builds peak ~2.2 GiB; the provider build runs with GOFLAGS -p=2
-    ENGINE_REPO: https://git.getbusbar.dev/GetBusbar/busbar.git
-    PACKAGES_ENGINE: $CI_API_V4_URL/projects/3/packages/generic/busbar-dev-build # the binaries the engine latest-green job publishes
-    FX: /tmp/busbar-acc
-    FX_HOOK_WEBREQUEST: 659f6be621162f8433d9f75ff59a505bd9968640 # GetBusbar/busbar-hook-webrequest
     GOTOOLCHAIN: local
     GOPATH: /tmp/go-path
     GOCACHE: /tmp/go-build
     GOFLAGS: -p=2
     BUSBAR_ACC: "1"
     PULUMI_BIN: /tmp/pulumi-tool/pulumi/pulumi
-  before_script:
-    - ENGINE_SHA=$(git ls-remote $ENGINE_REPO refs/tags/latest-green 'refs/tags/latest-green^{}' | awk '{s=$1} END {print s}') && echo "engine latest-green $ENGINE_SHA" && test ${#ENGINE_SHA} -eq 40
-    - mkdir -p $FX/bin $FX/src /tmp/go-tool /tmp/pulumi-tool /tmp/provider-bin
-    - 'curl -fsS -H "JOB-TOKEN: $CI_JOB_TOKEN" --output-dir $FX/bin -O "$PACKAGES_ENGINE/$ENGINE_SHA/SHA256SUMS" -O "$PACKAGES_ENGINE/$ENGINE_SHA/busbar-product-aarch64" -O "$PACKAGES_ENGINE/$ENGINE_SHA/busbar-plugin-pack-aarch64"'
-    - (cd $FX/bin && grep -E ' busbar-(product|plugin-pack)-aarch64$' SHA256SUMS | sha256sum -c -) && chmod 755 $FX/bin/busbar-product-aarch64 $FX/bin/busbar-plugin-pack-aarch64
-    - curl -fsSL --retry 3 -o /tmp/go.tgz https://go.dev/dl/go1.26.11.linux-arm64.tar.gz
-    - echo "6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e  /tmp/go.tgz" | sha256sum -c - && tar -C /tmp/go-tool -xzf /tmp/go.tgz && rm /tmp/go.tgz
-    - curl -fsSL --retry 3 -o /tmp/pulumi.tgz https://get.pulumi.com/releases/sdk/pulumi-v3.251.0-linux-arm64.tar.gz
-    - echo "3bfb441abc1426e683dcd4c34bcb6e5cf01e7d2d9e67a58e0b8fedbebb76cb30  /tmp/pulumi.tgz" | sha256sum -c - && tar -C /tmp/pulumi-tool -xzf /tmp/pulumi.tgz && rm /tmp/pulumi.tgz
+  script:
+    - mkdir -p /tmp/go-tool /tmp/pulumi-tool /tmp/provider-bin
+    - curl -fsSL -m 600 --proto =https --retry 3 -o /tmp/go.tgz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
+    - echo "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec  /tmp/go.tgz" | sha256sum -c - && tar -C /tmp/go-tool -xzf /tmp/go.tgz && rm /tmp/go.tgz
+    - curl -fsSL -m 600 --proto =https --retry 3 -o /tmp/pulumi.tgz https://get.pulumi.com/releases/sdk/pulumi-v3.251.0-linux-x64.tar.gz
+    - echo "d1a808b3e4b4bd2fb9f0edbf2b525ee15a2c2114ce4ff894b4a5d499867fc404  /tmp/pulumi.tgz" | sha256sum -c - && tar -C /tmp/pulumi-tool -xzf /tmp/pulumi.tgz && rm /tmp/pulumi.tgz
     - export PATH=/tmp/provider-bin:/tmp/pulumi-tool/pulumi:/tmp/go-tool/go/bin:$PATH && go version && pulumi version
     - (cd provider && go build -o /tmp/provider-bin/pulumi-resource-busbar ./cmd/pulumi-resource-busbar)
-    - git clone -q --filter=blob:none https://git.getbusbar.dev/GetBusbar/busbar-hook-webrequest.git $FX/src/hook-webrequest && git -C $FX/src/hook-webrequest checkout -q $FX_HOOK_WEBREQUEST
-    - cargo build --locked --release --target-dir $FX/target --manifest-path $FX/src/hook-webrequest/Cargo.toml -p busbar-hook-webrequest-plugin --features dropped-in
-  script:
-    - export BUSBAR_HOST_BIN=$FX/bin/busbar-product-aarch64 BUSBAR_PLUGIN_PACK=$FX/bin/busbar-plugin-pack-aarch64 BUSBAR_FIXTURES="hook:busbar-hook-webrequest:webrequest:$FX/target/release/libbusbar_hook_webrequest_plugin.so"
-    - (cd provider && go test ./tests/ -run '^TestLive' -count=1 -v -timeout 30m)
+    - (cd provider && go test ./tests/ -run '^TestLive' -count=1 -v -timeout 10m)
