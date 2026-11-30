@@ -27,6 +27,10 @@ ci:
   extends: .go-setup
   stage: check
   script:
+    - |   # protected-ref pipelines must take protected runners: a literal unprotected class tag (native, linux, x86) in this CI YAML is refused
+      bad=$(awk '/^[[:space:]]*tags:[[:space:]]*\[(native|linux|x86)([^-[:alnum:]_]|$)/ {print FILENAME":"FNR": "$0}' .gitlab-ci.yml)
+      if [ -n "$bad" ]; then echo "FAIL: protected-ref pipelines would run these on an unprotected runner (write the tag with the BUSBAR_POOL_SUFFIX suffix):"; echo "$bad"; exit 1; fi
+      grep -q '^  BUSBAR_POOL_SUFFIX: ""' .gitlab-ci.yml || { echo 'FAIL: .gitlab-ci.yml does not declare the default BUSBAR_POOL_SUFFIX: "" under variables:'; exit 1; }
     - 'case " $GOFLAGS " in *" -modcacherw "*) ;; *) echo "GOFLAGS lacks -modcacherw: go would leave a read-only module cache in the Mac slot ($CI_BUILDS_DIR/go-path), and the next job''s slot sweep floods Permission denied (infra 223324)"; exit 1;; esac'
     - sh ci/run.sh
 # The Mac host carries no Go: the sha256-pinned (go.dev) darwin-arm64 toolchain go.mod names, and every Go cache, in the
@@ -41,16 +45,3 @@ ci:
     - go version
   after_script:
     - chmod -R u+w "$CI_BUILDS_DIR/go-path" 2>/dev/null || true # leave the slot removable
-
-# Protected-ref pipelines (dev, main, qa, tags) must take protected runners: GitLab hands a protected job to
-# an unprotected runner that merge request code shares. BUSBAR_POOL_SUFFIX is a protected group variable
-# ("-protected" on protected refs, empty elsewhere), so a class tag is written "native${BUSBAR_POOL_SUFFIX}".
-ci-pool-tags:
-  stage: check
-  tags: ["native${BUSBAR_POOL_SUFFIX}"]
-  interruptible: true
-  script:
-    - |   # a literal unprotected class tag (native, linux, x86) in this repository's CI YAML is refused
-      bad=$(awk '/^[[:space:]]*tags:[[:space:]]*\[(native|linux|x86)([^-[:alnum:]_]|$)/ {print FILENAME":"FNR": "$0}' .gitlab-ci.yml)
-      if [ -n "$bad" ]; then echo "FAIL: protected-ref pipelines would run these on an unprotected runner (write the tag with the BUSBAR_POOL_SUFFIX suffix):"; echo "$bad"; exit 1; fi
-      grep -q '^  BUSBAR_POOL_SUFFIX: ""' .gitlab-ci.yml || { echo 'FAIL: .gitlab-ci.yml does not declare the default BUSBAR_POOL_SUFFIX: "" under variables:'; exit 1; }
