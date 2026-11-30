@@ -35,7 +35,10 @@ fn ci_default_tag_is_native() {
         .take_while(|line| line.starts_with("  "))
         .find_map(|line| line.strip_prefix("  tags: ["))
         .expect("default tags");
-    assert_eq!(tags.split(']').next(), Some("native"));
+    assert_eq!(
+        tags.split(']').next(),
+        Some("\"native${BUSBAR_POOL_SUFFIX}\"")
+    );
 }
 
 #[test]
