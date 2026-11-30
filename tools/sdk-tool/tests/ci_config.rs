@@ -64,7 +64,10 @@ fn ci_touches_only_its_own_slot() {
 fn ci_caches_the_go_downloads() {
     let ci = ci();
     let cache = block(&ci, "ci").join("\n");
-    assert!(cache.contains("    cache:"), "the ci job has no cache");
+    assert!(
+        cache.lines().any(|line| line == "  cache:"),
+        "the ci job has no cache"
+    );
     assert!(cache.contains("provider/go.sum") && cache.contains("sdk/go.sum"));
     assert!(
         cache.contains(".go/dl"),
