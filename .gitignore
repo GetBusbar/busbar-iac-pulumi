@@ -35,3 +35,6 @@ provider/cmd/pulumi-resource-busbar/schema.json
 .DS_Store
 .idea/
 .vscode/
+
+# CI Go cache (ci/go-setup.sh)
+/.go/
