@@ -1,0 +1,129 @@
+//! Shape of the CI configuration: the job stays inside its own slot, reuses its downloads, never
+//! multiplies a hang by retrying it, runs on the promotion branches, and keeps its shell logic in
+//! ci/ scripts rather than in the YAML.
+
+mod common;
+
+use common::*;
+
+fn ci() -> String {
+    read(&root().join(".gitlab-ci.yml"))
+}
+
+fn go_setup() -> String {
+    let path = root().join("ci/go-setup.sh");
+    assert!(
+        path.is_file(),
+        "ci/go-setup.sh (the Go toolchain setup) is missing"
+    );
+    read(&path)
+}
+
+/// The lines of the top-level block `name:` (its indented body).
+fn block(ci: &str, name: &str) -> Vec<String> {
+    ci.lines()
+        .skip_while(|line| *line != format!("{name}:"))
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with(' '))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn ci_comments_describe_the_native_host() {
+    // The job runs on the native Mac host class, not in an arm pod with a pod memory request.
+    let ci = ci();
+    assert!(
+        !ci.contains("arm pod"),
+        "stale comment: the job does not run in an arm pod"
+    );
+    assert!(
+        !ci.contains("4Gi"),
+        "stale comment: there is no pod memory request"
+    );
+}
+
+#[test]
+fn ci_touches_only_its_own_slot() {
+    // Another slot's go-path belongs to whatever job runs there now.
+    let ci = ci();
+    let setup = go_setup();
+    for text in [&ci, &setup] {
+        assert!(
+            !text.contains("w*/go-path"),
+            "CI must not chmod other slots' go-path"
+        );
+        assert!(
+            !text.contains("dirname \"$CI_BUILDS_DIR\""),
+            "CI must stay inside its own slot ($CI_BUILDS_DIR)"
+        );
+    }
+}
+
+#[test]
+fn ci_caches_the_go_downloads() {
+    let ci = ci();
+    let cache = block(&ci, "ci").join("\n");
+    assert!(cache.contains("    cache:"), "the ci job has no cache");
+    assert!(cache.contains("provider/go.sum") && cache.contains("sdk/go.sum"));
+    assert!(
+        cache.contains(".go/dl"),
+        "the Go toolchain tarball is not cached"
+    );
+    assert!(
+        cache.contains(".go/mod/cache/download"),
+        "the Go module downloads are not cached"
+    );
+    let setup = go_setup();
+    assert!(setup.contains("GOMODCACHE=\"$CI_PROJECT_DIR/.go/mod\""));
+    let ignore = read(&root().join(".gitignore"));
+    assert!(
+        ignore.lines().any(|line| line == "/.go/"),
+        "the cache dir must stay untracked"
+    );
+}
+
+#[test]
+fn ci_never_retries_a_timeout() {
+    // Each go test stage may run 20 minutes: a retried hang would burn the timeout three times.
+    let ci = ci();
+    let retry = block(&ci, "default")
+        .into_iter()
+        .find(|line| line.trim_start().starts_with("retry:"))
+        .expect("default retry");
+    assert!(!retry.contains("stuck_or_timeout_failure"), "{retry}");
+}
+
+#[test]
+fn ci_runs_on_the_promotion_branches() {
+    let ci = ci();
+    let rules = block(&ci, "workflow").join("\n");
+    for branch in ["\"qa\"", "\"main\""] {
+        assert!(rules.contains(branch), "no pipeline for pushes to {branch}");
+    }
+    assert!(rules.contains("$CI_COMMIT_TAG"), "no pipeline for tags");
+}
+
+#[test]
+fn ci_logic_lives_in_scripts() {
+    let ci = ci();
+    assert!(
+        !ci.contains("case \" $GOFLAGS \""),
+        "the GOFLAGS guard belongs in ci/go-setup.sh"
+    );
+    assert!(
+        !ci.contains("infra 223324"),
+        "the infra notes belong in ci/go-setup.sh"
+    );
+    assert!(ci.contains("- . ci/go-setup.sh"));
+    let setup = go_setup();
+    assert!(setup.contains("-modcacherw"));
+    assert!(setup.contains("shasum -a 256"));
+}
+
+#[test]
+fn ci_never_auto_installs_a_rust_toolchain() {
+    // The native host's preinstalled toolchain only: a missing one fails instead of downloading.
+    let ci = ci();
+    assert!(ci.contains("RUSTUP_AUTO_INSTALL: \"0\""));
+}
