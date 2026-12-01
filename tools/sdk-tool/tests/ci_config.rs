@@ -130,3 +130,21 @@ fn ci_never_auto_installs_a_rust_toolchain() {
     let ci = ci();
     assert!(ci.contains("RUSTUP_AUTO_INSTALL: \"0\""));
 }
+
+#[test]
+fn ci_runs_only_when_expected() {
+    // Owner directive #50: only v* release tags, and branch pushes only on dev, qa, main and the merge train;
+    // archive/* tags, other tags and feature-branch pushes get no pipeline.
+    let rules = block(&ci(), "workflow").join("\n");
+    assert!(
+        rules.contains("- if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^v[0-9]/'\n      when: never"),
+        "no never-guard for tags other than v* releases"
+    );
+    assert!(
+        rules.contains(
+            r#"- if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH !~ /^(dev|qa|main|train\/.+)$/'
+      when: never"#
+        ),
+        "no never-guard for pushes to branches other than dev, qa, main and train/*"
+    );
+}
