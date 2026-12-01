@@ -43,7 +43,7 @@ fn ci_default_tag_is_native() {
 
 #[test]
 fn ci_go_toolchain_matches_darwin_arm64() {
-    let ci = ci();
+    let ci = read(&root().join("ci/go-setup.sh"));
     assert!(ci.contains("darwin-arm64.tar.gz"));
     assert!(!ci.contains("linux-amd64"));
     assert!(ci.contains("e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57"));
