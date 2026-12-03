@@ -21,7 +21,8 @@ variables:
 # One native job: provider and Go SDK build/vet/test, then the tools/sdk-tool tests (ci/run.sh).
 ci:
   variables:
-    BUSBAR_JOB_SIZE: M # native compile job: honest host RAM admission charge
+    DISPATCH_REUSE: "off" # Uploads the Go download cache after the build (default pull-push policy).
+    DISPATCH_JOB_SIZE: M # native compile job: honest host RAM admission charge
     RUSTUP_TOOLCHAIN: 1.98.0 # the native host's preinstalled toolchain (tools/sdk-tool, std only)
     RUSTUP_AUTO_INSTALL: "0" # a missing toolchain fails the job instead of downloading one
     CARGO_HOME: $CI_BUILDS_DIR/cargo-home
