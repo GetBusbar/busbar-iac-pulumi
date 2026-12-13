@@ -36,3 +36,17 @@ export PATH="$CI_BUILDS_DIR/go-tool/go/bin:$PATH" GOTOOLCHAIN=local
 export GOPATH="$CI_BUILDS_DIR/go-path" GOCACHE="$CI_BUILDS_DIR/go-build"
 export GOMODCACHE="$CI_PROJECT_DIR/.go/mod"
 go version || exit 1
+
+node_version=v22.14.0
+node_sha256=e9404633bc02a5162c5c573b1e2490f5fb44648345d64a958b17e325729a5e42
+node_tgz="$CI_PROJECT_DIR/.go/dl/node-${node_version}-darwin-arm64.tar.gz"
+if ! echo "$node_sha256  $node_tgz" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl --disable --connect-timeout 10 --max-time 120 -fsSL --retry 3 -o "$node_tgz" "https://nodejs.org/dist/${node_version}/node-${node_version}-darwin-arm64.tar.gz" || exit 1
+    echo "$node_sha256  $node_tgz" | shasum -a 256 -c - || exit 1
+fi
+rm -rf "$CI_BUILDS_DIR/node-tool"
+mkdir -p "$CI_BUILDS_DIR/node-tool"
+tar -C "$CI_BUILDS_DIR/node-tool" -xzf "$node_tgz" || exit 1
+export PATH="$CI_BUILDS_DIR/node-tool/node-${node_version}-darwin-arm64/bin:$PATH"
+node --version || exit 1
+npm --version || exit 1
