@@ -291,7 +291,7 @@ class Config(pulumi.CustomResource):
         __props__ = _ConfigState.__new__(_ConfigState)
 
         __props__.__dict__["config_version"] = config_version
-        __props__.__dict__["document"] = document
+        __props__.__dict__["document"] = None if document is None else pulumi.Output.secret(document)
         return Config(resource_name, opts=opts, __props__=__props__)
 
     @_builtins.property

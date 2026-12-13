@@ -99,15 +99,38 @@ fn go_stock() -> Edits {
         "busbar/provider.go".to_string(),
         vec![copy_args.clone(), copy_opts.clone()],
     ));
-    for (name, filename) in [
-        ("Config", "config.go"),
-        ("Hook", "hook.go"),
-        ("VirtualKey", "virtualKey.go"),
+    for (name, filename, get_secrets) in [
+        ("Config", "config.go", &[("Document", "document")][..]),
+        ("Hook", "hook.go", &[("Settings", "settings")][..]),
+        (
+            "VirtualKey",
+            "virtualKey.go",
+            &[
+                ("AwsSecretAccessKey", "awsSecretAccessKey"),
+                ("Secret", "secret"),
+            ][..],
+        ),
     ] {
         let mut edits = vec![copy_opts.clone()];
         if name != "VirtualKey" {
             edits.push(copy_args.clone());
         }
+        let mut wrap_fields = String::new();
+        let mut secret_names = String::new();
+        for (field, key) in get_secrets {
+            wrap_fields.push_str(&format!(
+                "\t\tif state.{field} != nil {{\n\t\t\tstate.{field} = pulumi.ToSecret(state.{field}).(pulumi.StringPtrInput)\n\t\t}}\n"
+            ));
+            secret_names.push_str(&format!("\t\t\"{key}\",\n"));
+        }
+        edits.push(edit(
+            &format!(
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n"
+            ),
+            &format!(
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
+            ),
+        ));
         edits.push(edit(
             &format!("{name}Array{{resource}} // resource is returned by New{name}."),
             &format!("{name}Array{{ {name}Args{{...}} }}"),
@@ -148,6 +171,33 @@ fn nodejs_stock() -> Edits {
                 "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
             )],
         ),
+        (
+            "config_.ts".to_string(),
+            vec![edit(
+                "resourceInputs[\"document\"] = state?.document ? pulumi.secret(state.document) : undefined;",
+                "resourceInputs[\"document\"] = state?.document;",
+            )],
+        ),
+        (
+            "hook.ts".to_string(),
+            vec![edit(
+                "resourceInputs[\"settings\"] = state?.settings ? pulumi.secret(state.settings) : undefined;",
+                "resourceInputs[\"settings\"] = state?.settings;",
+            )],
+        ),
+        (
+            "virtualKey.ts".to_string(),
+            vec![
+                edit(
+                    "resourceInputs[\"awsSecretAccessKey\"] = state?.awsSecretAccessKey ? pulumi.secret(state.awsSecretAccessKey) : undefined;",
+                    "resourceInputs[\"awsSecretAccessKey\"] = state?.awsSecretAccessKey;",
+                ),
+                edit(
+                    "resourceInputs[\"secret\"] = state?.secret ? pulumi.secret(state.secret) : undefined;",
+                    "resourceInputs[\"secret\"] = state?.secret;",
+                ),
+            ],
+        ),
     ]
 }
 
@@ -175,6 +225,33 @@ fn python_stock() -> Edits {
                 edit(
                     "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
                     "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
+                ),
+            ],
+        ),
+        (
+            "pulumi_busbar/config_.py".to_string(),
+            vec![edit(
+                "\n        __props__.__dict__[\"document\"] = None if document is None else pulumi.Output.secret(document)\n",
+                "\n        __props__.__dict__[\"document\"] = document\n",
+            )],
+        ),
+        (
+            "pulumi_busbar/hook.py".to_string(),
+            vec![edit(
+                "\n        __props__.__dict__[\"settings\"] = None if settings is None else pulumi.Output.secret(settings)\n",
+                "\n        __props__.__dict__[\"settings\"] = settings\n",
+            )],
+        ),
+        (
+            "pulumi_busbar/virtual_key.py".to_string(),
+            vec![
+                edit(
+                    "\n        __props__.__dict__[\"aws_secret_access_key\"] = None if aws_secret_access_key is None else pulumi.Output.secret(aws_secret_access_key)\n",
+                    "\n        __props__.__dict__[\"aws_secret_access_key\"] = aws_secret_access_key\n",
+                ),
+                edit(
+                    "\n        __props__.__dict__[\"secret\"] = None if secret is None else pulumi.Output.secret(secret)\n",
+                    "\n        __props__.__dict__[\"secret\"] = secret\n",
                 ),
             ],
         ),

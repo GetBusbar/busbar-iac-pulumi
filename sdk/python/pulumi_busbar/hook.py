@@ -766,7 +766,7 @@ class Hook(pulumi.CustomResource):
         __props__.__dict__["phase"] = phase
         __props__.__dict__["priority"] = priority
         __props__.__dict__["prompt"] = prompt
-        __props__.__dict__["settings"] = settings
+        __props__.__dict__["settings"] = None if settings is None else pulumi.Output.secret(settings)
         __props__.__dict__["socket"] = socket
         __props__.__dict__["timeout_ms"] = timeout_ms
         __props__.__dict__["user"] = user

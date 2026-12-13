@@ -146,6 +146,17 @@ func NewConfig(ctx *pulumi.Context,
 // state properties that are used to uniquely qualify the lookup (nil if not required).
 func GetConfig(ctx *pulumi.Context,
 	name string, id pulumi.IDInput, state *ConfigState, opts ...pulumi.ResourceOption) (*Config, error) {
+	if state != nil {
+		stateCopy := *state
+		state = &stateCopy
+		if state.Document != nil {
+			state.Document = pulumi.ToSecret(state.Document).(pulumi.StringPtrInput)
+		}
+	}
+	secrets := pulumi.AdditionalSecretOutputs([]string{
+		"document",
+	})
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	var resource Config
 	err := ctx.ReadResource("busbar:index/config:Config", name, id, state, &resource, opts...)
 	if err != nil {

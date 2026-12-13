@@ -1,6 +1,7 @@
 package sdktests
 
 import (
+	"context"
 	"fmt"
 	"github.com/getbusbar/pulumi-busbar/sdk/go/busbar"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
+	"github.com/pulumi/pulumi/sdk/v3/go/pulumi/internals"
 )
 
 type argumentMocks struct{}
@@ -213,6 +215,119 @@ func TestVirtualKeyConstructorsPreserveOptionBackingArray(t *testing.T) {
 		}
 		return nil
 	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type readSecretMocks struct{ argumentMocks }
+
+func (readSecretMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	checkSecret := func(key resource.PropertyKey, want string) error {
+		v, ok := args.Inputs[key]
+		if !ok || !v.IsSecret() || !v.SecretValue().Element.IsString() || v.SecretValue().Element.StringValue() != want {
+			return fmt.Errorf("%s input %q must be secret with value %q, got %#v", args.TypeToken, key, want, v)
+		}
+		return nil
+	}
+	switch args.TypeToken {
+	case "busbar:index/virtualKey:VirtualKey":
+		if err := checkSecret("secret", "vk-bearer"); err != nil {
+			return "", nil, err
+		}
+		if err := checkSecret("awsSecretAccessKey", "aws-secret"); err != nil {
+			return "", nil, err
+		}
+		return args.ID, resource.NewPropertyMapFromMap(map[string]interface{}{
+			"secret":             "vk-bearer",
+			"awsSecretAccessKey": "aws-secret",
+		}), nil
+	case "busbar:index/config:Config":
+		if err := checkSecret("document", `{"config":{}}`); err != nil {
+			return "", nil, err
+		}
+		return args.ID, resource.NewPropertyMapFromMap(map[string]interface{}{
+			"document": `{"config":{}}`,
+		}), nil
+	case "busbar:index/hook:Hook":
+		if err := checkSecret("settings", hookSettings); err != nil {
+			return "", nil, err
+		}
+		return args.ID, resource.NewPropertyMapFromMap(map[string]interface{}{
+			"settings": hookSettings,
+		}), nil
+	}
+	return args.ID, args.Inputs, nil
+}
+
+func TestGetResourcesMarkSecretInputsAndOutputsWithoutMutatingCaller(t *testing.T) {
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		options := make([]pulumi.ResourceOption, 1, 4)
+		options[0] = pulumi.Protect(true)
+
+		vkState := &busbar.VirtualKeyState{
+			Secret:             pulumi.StringPtr("vk-bearer"),
+			AwsSecretAccessKey: pulumi.StringPtr("aws-secret"),
+		}
+		origVK := *vkState
+		vk, err := busbar.GetVirtualKey(ctx, "existing-key", pulumi.ID("vk_1"), vkState, options...)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(*vkState, origVK) {
+			return fmt.Errorf("GetVirtualKey mutated caller state")
+		}
+		for _, out := range []pulumi.Output{vk.Secret, vk.AwsSecretAccessKey} {
+			res, err := internals.UnsafeAwaitOutput(context.Background(), out)
+			if err != nil {
+				return err
+			}
+			if !res.Secret {
+				return fmt.Errorf("GetVirtualKey output was not secret: %#v", res)
+			}
+		}
+
+		cfgState := &busbar.ConfigState{Document: pulumi.StringPtr(`{"config":{}}`)}
+		origCfg := *cfgState
+		cfg, err := busbar.GetConfig(ctx, "existing-cfg", pulumi.ID("config"), cfgState, options...)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(*cfgState, origCfg) {
+			return fmt.Errorf("GetConfig mutated caller state")
+		}
+		res, err := internals.UnsafeAwaitOutput(context.Background(), cfg.Document)
+		if err != nil {
+			return err
+		}
+		if !res.Secret {
+			return fmt.Errorf("GetConfig document output was not secret")
+		}
+
+		hookState := &busbar.HookState{Settings: pulumi.StringPtr(hookSettings)}
+		origHook := *hookState
+		hk, err := busbar.GetHook(ctx, "existing-hook", pulumi.ID("ranker"), hookState, options...)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(*hookState, origHook) {
+			return fmt.Errorf("GetHook mutated caller state")
+		}
+		res, err = internals.UnsafeAwaitOutput(context.Background(), hk.Settings)
+		if err != nil {
+			return err
+		}
+		if !res.Secret {
+			return fmt.Errorf("GetHook settings output was not secret")
+		}
+
+		for i, option := range options[len(options):cap(options)] {
+			if option != nil {
+				return fmt.Errorf("Get* mutated caller option backing array at %d", len(options)+i)
+			}
+		}
+		return nil
+	}, pulumi.WithMocks("project", "stack", readSecretMocks{}))
 	if err != nil {
 		t.Fatal(err)
 	}

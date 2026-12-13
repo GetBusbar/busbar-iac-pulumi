@@ -154,7 +154,7 @@ export class Hook extends pulumi.CustomResource {
             resourceInputs["phase"] = state?.phase;
             resourceInputs["priority"] = state?.priority;
             resourceInputs["prompt"] = state?.prompt;
-            resourceInputs["settings"] = state?.settings;
+            resourceInputs["settings"] = state?.settings ? pulumi.secret(state.settings) : undefined;
             resourceInputs["socket"] = state?.socket;
             resourceInputs["timeoutMs"] = state?.timeoutMs;
             resourceInputs["user"] = state?.user;
