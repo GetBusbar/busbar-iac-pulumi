@@ -1487,3 +1487,44 @@ fn only_release_programs_run() {
         refused(system().run(&cmd), "is not a program sdk-tool runs");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn provider_publication_falls_back_to_temp_dir_on_readonly_parent() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let parent = directory.parent().unwrap().to_path_buf();
+    let original_mode = fs::metadata(&parent).unwrap().permissions().mode();
+    struct RestoreMode(PathBuf, u32);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
+        }
+    }
+    let _guard = RestoreMode(parent.clone(), original_mode);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+                return ok("https://github.com/GetBusbar/pulumi-busbar.git");
+            }
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok("source");
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(&provider_metadata(&names, false, false));
+            }
+            if let Some(path) = &cmd.stdout_file {
+                let id: usize = cmd.args[4].rsplit('/').next().unwrap().parse().unwrap();
+                fs::copy(directory.join(&names[id - 100]), path).unwrap();
+                return ok("");
+            }
+            ok("source")
+        }),
+    );
+    release.publish_provider("0.2.0", &directory).unwrap();
+}

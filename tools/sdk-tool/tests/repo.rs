@@ -559,6 +559,7 @@ fn node_provider_token_registration() {
     let output = Command::new("node")
         .args([
             "--test",
+            "--test-reporter=tap",
             "--test-name-pattern",
             "provider registers",
             "tests/virtualKey.test.js",
@@ -566,10 +567,12 @@ fn node_provider_token_registration() {
         .current_dir(directory)
         .output()
         .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
     assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        stdout.contains("ok 1 - provider registers each defined token as secret")
+            && stdout.contains("# pass 1"),
+        "expected compiled provider token test to execute and pass:\n{stdout}\n{stderr}"
     );
 }
