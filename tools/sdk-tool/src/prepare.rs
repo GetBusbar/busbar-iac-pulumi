@@ -70,7 +70,7 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         )?
     };
     source = format!("{}{}{}", &source[..start], body, &source[end..]);
-    write(&path, &source)?;
+    let mut edits = vec![(path, source)];
     for (name, filename) in [
         ("Provider", "provider.go"),
         ("Config", "config.go"),
@@ -95,6 +95,21 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             "opts = append(opts[:len(opts):len(opts)], secrets)",
         )?;
         if name != "Provider" {
+            source = go(
+                &source,
+                "\t\"context\"\n\t\"reflect\"",
+                "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"",
+            )?;
+            source = go(
+                &source,
+                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].([]*{name})[vs[1].(int)]"),
+                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, index := vs[0].([]*{name}), vs[1].(int)\n\t\tif index < 0 || index >= len(resources) {{\n\t\t\treturn nil, fmt.Errorf(\"{name} index %d out of bounds for length %d\", index, len(resources))\n\t\t}}\n\t\treturn resources[index], nil"),
+            )?;
+            source = go(
+                &source,
+                &format!("pulumi.All(o, k).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].(map[string]*{name})[vs[1].(string)]"),
+                &format!("pulumi.All(o, k).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, key := vs[0].(map[string]*{name}), vs[1].(string)\n\t\tresource, ok := resources[key]\n\t\tif !ok || resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} map has no resource for key %q\", key)\n\t\t}}\n\t\treturn resource, nil"),
+            )?;
             let get_secrets: &[(&str, &str, &str)] = match name {
                 "Config" => &[("Document", "document", "pulumi.StringOutput")],
                 "Hook" => &[("Settings", "settings", "pulumi.StringOutput")],
@@ -157,6 +172,9 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
                 &format!("{name}Map{{\"key\": resource}} // resource is returned by New{name}."),
             )?;
         }
+        edits.push((path, source));
+    }
+    for (path, source) in edits {
         write(&path, &source)?;
     }
     Ok(())
@@ -231,7 +249,7 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
     let provider = node(
         &read(&provider_path)?,
         "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
-        "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
+        "const token = args?.token ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token !== undefined ? pulumi.secret(token) : undefined;",
     )?;
 
     let mut resource_files = Vec::new();

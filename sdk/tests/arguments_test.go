@@ -3,11 +3,13 @@ package sdktests
 import (
 	"context"
 	"fmt"
-	"github.com/getbusbar/pulumi-busbar/sdk/go/busbar"
 	"reflect"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/getbusbar/pulumi-busbar/sdk/go/busbar"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi/internals"
@@ -65,10 +67,17 @@ func TestConstructorsPreserveSharedArguments(t *testing.T) {
 	}
 }
 
-type budgetMocks struct{ argumentMocks }
+type budgetMocks struct {
+	argumentMocks
+	registrations atomic.Int32
+}
 
-func (budgetMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
-	if args.TypeToken == "busbar:index/virtualKey:VirtualKey" {
+func (m *budgetMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if args.Name == "budgeted" {
+		m.registrations.Add(1)
+		if args.TypeToken != "busbar:index/virtualKey:VirtualKey" {
+			return "", nil, fmt.Errorf("unexpected budgeted resource type %q", args.TypeToken)
+		}
 		budget, ok := args.Inputs["maxBudgetCents"]
 		if !ok || !budget.IsNumber() || budget.NumberValue() != 123 {
 			return "", nil, fmt.Errorf("maxBudgetCents did not reach the resource registration")
@@ -78,12 +87,45 @@ func (budgetMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.P
 }
 
 func TestVirtualKeyBudgetSerialization(t *testing.T) {
+	mocks := &budgetMocks{}
 	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
 		_, err := busbar.NewVirtualKey(ctx, "budgeted", &busbar.VirtualKeyArgs{MaxBudgetCents: pulumi.IntPtr(123)})
 		return err
-	}, pulumi.WithMocks("project", "stack", budgetMocks{}))
+	}, pulumi.WithMocks("project", "stack", mocks))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if count := mocks.registrations.Load(); count != 1 {
+		t.Fatalf("got %d budgeted registrations, want 1", count)
+	}
+}
+
+func TestResourceCollectionOutputErrors(t *testing.T) {
+	ctx := context.Background()
+	for _, test := range []struct {
+		name string
+		out  pulumi.Output
+		want string
+	}{
+		{"Config negative index", busbar.ConfigArray{}.ToConfigArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
+		{"Config upper bound", busbar.ConfigArray{}.ToConfigArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"Config missing key", busbar.ConfigMap{}.ToConfigMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
+		{"Config nil entry", busbar.ConfigMap{"empty": nil}.ToConfigMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
+		{"Hook negative index", busbar.HookArray{}.ToHookArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
+		{"Hook upper bound", busbar.HookArray{}.ToHookArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"Hook missing key", busbar.HookMap{}.ToHookMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
+		{"Hook nil entry", busbar.HookMap{"empty": nil}.ToHookMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
+		{"VirtualKey negative index", busbar.VirtualKeyArray{}.ToVirtualKeyArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
+		{"VirtualKey upper bound", busbar.VirtualKeyArray{}.ToVirtualKeyArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"VirtualKey missing key", busbar.VirtualKeyMap{}.ToVirtualKeyMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
+		{"VirtualKey nil entry", busbar.VirtualKeyMap{"empty": nil}.ToVirtualKeyMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := internals.UnsafeAwaitOutput(ctx, test.out)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got error %v, want %q", err, test.want)
+			}
+		})
 	}
 }
 

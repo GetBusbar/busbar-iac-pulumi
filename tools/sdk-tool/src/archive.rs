@@ -1,8 +1,10 @@
 //! Deterministic provider archives: a ustar stream (uid/gid 0, empty owner
 //! names, mtime 0, fixed modes) compressed by `gzip -n` (no name, mtime 0).
 
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs::File;
+use std::io::{Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -51,21 +53,44 @@ pub fn header(name: &str, mode: u32, size: u64) -> Result<[u8; BLOCK], String> {
 }
 
 pub fn write_tar<W: Write>(out: &mut W, members: &[Member]) -> Result<(), String> {
-    let mut written = 0usize;
+    let block = BLOCK as u64;
+    let mut written = 0u64;
+    let mut buffer = [0u8; 64 * 1024];
     for member in members {
-        let data =
-            fs::read(member.path).map_err(|error| format!("{}: {error}", member.path.display()))?;
-        let header = header(member.name, member.mode, data.len() as u64)?;
-        let padding = (BLOCK - data.len() % BLOCK) % BLOCK;
-        put(out, &header)?;
-        put(out, &data)?;
-        put(out, &vec![0u8; padding])?;
-        written += BLOCK + data.len() + padding;
+        let failure = |error| format!("{}: {error}", member.path.display());
+        let mut file = File::open(member.path).map_err(failure)?;
+        let before = file.metadata().map_err(failure)?;
+        if !before.is_file() {
+            return Err(format!(
+                "{}: expected a regular file",
+                member.path.display()
+            ));
+        }
+        let size = before.len();
+        put(out, &header(member.name, member.mode, size)?)?;
+        let mut contents = (&mut file).take(size);
+        while contents.limit() != 0 {
+            let count = contents.limit().min(buffer.len() as u64) as usize;
+            contents.read_exact(&mut buffer[..count]).map_err(failure)?;
+            put(out, &buffer[..count])?;
+        }
+        let after = file.metadata().map_err(failure)?;
+        let changed = size != after.len()
+            || before.modified().map_err(failure)? != after.modified().map_err(failure)?;
+        #[cfg(unix)]
+        let changed =
+            changed || (before.ctime(), before.ctime_nsec()) != (after.ctime(), after.ctime_nsec());
+        if changed {
+            return Err(format!("{} changed while archiving", member.path.display()));
+        }
+        let padding = (block - size % block) % block;
+        put(out, &[0u8; BLOCK][..padding as usize])?;
+        written += block + size + padding;
     }
     // Two zero blocks end the archive; pad the end to a whole record.
-    let end = written + 2 * BLOCK;
-    let tail = 2 * BLOCK + (RECORD - end % RECORD) % RECORD;
-    put(out, &vec![0u8; tail])
+    let end = written + 2 * block;
+    let tail = 2 * BLOCK + (RECORD - (end % RECORD as u64) as usize) % RECORD;
+    put(out, &[0u8; RECORD + 2 * BLOCK][..tail])
 }
 
 fn put<W: Write>(out: &mut W, bytes: &[u8]) -> Result<(), String> {
@@ -93,4 +118,62 @@ pub fn write_tar_gz(destination: &Path, members: &[Member]) -> Result<(), String
         return Err(format!("gzip failed: {status}"));
     }
     Ok(())
+}
+
+/// Publish a complete directory on the same filesystem, retaining the prior
+/// directory at `staged` after an atomic exchange.
+pub fn publish_set(staged: &Path, destination: &Path) -> std::io::Result<()> {
+    match destination.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => exchange_directories(staged, destination),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "archive destination must be a directory",
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::rename(staged, destination)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn exchange_directories(left: &Path, right: &Path) -> std::io::Result<()> {
+    use std::ffi::{c_char, c_int, c_uint, CString};
+    use std::os::unix::ffi::OsStrExt;
+
+    #[cfg(target_os = "macos")]
+    unsafe extern "C" {
+        fn renamex_np(left: *const c_char, right: *const c_char, flags: c_uint) -> c_int;
+    }
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
+        fn renameat2(
+            left_fd: c_int,
+            left: *const c_char,
+            right_fd: c_int,
+            right: *const c_char,
+            flags: c_uint,
+        ) -> c_int;
+    }
+
+    let left = CString::new(left.as_os_str().as_bytes())?;
+    let right = CString::new(right.as_os_str().as_bytes())?;
+    // Both arguments point to live NUL-terminated paths for the duration of the call.
+    #[cfg(target_os = "macos")]
+    let status = unsafe { renamex_np(left.as_ptr(), right.as_ptr(), 0x2) }; // RENAME_SWAP
+    #[cfg(target_os = "linux")]
+    let status = unsafe { renameat2(-100, left.as_ptr(), -100, right.as_ptr(), 0x2) }; // AT_FDCWD, RENAME_EXCHANGE
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn exchange_directories(_left: &Path, _right: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "atomic replacement of an existing archive directory requires macOS or Linux",
+    ))
 }

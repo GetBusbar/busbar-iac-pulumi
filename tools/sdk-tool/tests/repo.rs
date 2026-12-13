@@ -75,14 +75,19 @@ fn ci_runs_every_check_and_fails_fast() {
     for directory in ["provider", "sdk", "bin"] {
         std::fs::create_dir(fixture.join(directory)).unwrap();
     }
+    std::fs::create_dir(fixture.join("sdk/nodejs")).unwrap();
+    write(
+        &fixture.join("sdk/nodejs/package.json"),
+        r#"{"version":"${VERSION}"}"#,
+    );
     let stub = r#"#!/bin/sh
 name=${PWD##*/}
-[ "$name" = sdk ] || [ "$name" = provider ] || name=repo
+case "$name" in sdk|provider|nodejs) ;; *) name=repo ;; esac
 printf '%s:%s\n' "$name" "$*" >> "$LOG"
 count=$(wc -l < "$LOG" | tr -d ' ')
 [ "$count" != "$FAIL_AT" ] || exit 19
 "#;
-    for executable in ["go", "cargo"] {
+    for executable in ["go", "cargo", "node", "npm"] {
         let path = fixture.join("bin").join(executable);
         write(&path, stub);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -92,7 +97,15 @@ count=$(wc -l < "$LOG" | tr -d ' ')
         fixture.join("bin").display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    for failure in 0..=COMMANDS.len() {
+    let mut commands = COMMANDS.to_vec();
+    commands.splice(
+        6..6,
+        [
+            "nodejs:install --include=dev --no-audit --no-fund --no-package-lock",
+            "nodejs:test",
+        ],
+    );
+    for failure in 0..=commands.len() {
         let log = fixture.join("commands");
         write(&log, "");
         let result = Command::new("sh")
@@ -104,9 +117,9 @@ count=$(wc -l < "$LOG" | tr -d ' ')
             .output()
             .unwrap();
         let expected: &[&str] = if failure == 0 {
-            &COMMANDS
+            &commands
         } else {
-            &COMMANDS[..failure]
+            &commands[..failure]
         };
         assert_eq!(
             result.status.code(),
@@ -118,6 +131,10 @@ count=$(wc -l < "$LOG" | tr -d ' ')
             read(&log).lines().collect::<Vec<_>>(),
             expected,
             "failure at {failure}"
+        );
+        assert_eq!(
+            read(&fixture.join("sdk/nodejs/package.json")),
+            r#"{"version":"${VERSION}"}"#
         );
     }
 }
@@ -520,46 +537,30 @@ fn node_and_go_accessors_use_secret_apis() {
     assert!(go.contains("pulumi.ToSecret(value)"));
 }
 
-fn node_token_input(args: &str, environment: &str) -> String {
-    let source = read(&root().join("sdk/nodejs/provider.ts"));
-    let lines: Vec<&str> = source
-        .lines()
-        .filter(|line| line.contains("resourceInputs[\"token\"]") || line.contains("const token ="))
-        .collect();
-    assert!(!lines.is_empty());
-    let program = format!(
-        "const pulumi = {{ secret: value => ({{ secret: value }}) }};\n\
-         const utilities = {{ getEnv: () => {environment} ?? undefined }};\n\
-         const args = {args};\n\
-         const resourceInputs = {{}};\n{{\n{}\n}}\n\
-         process.stdout.write(JSON.stringify(resourceInputs.token ?? null));\n",
-        lines.join("\n")
-    );
+#[test]
+fn node_provider_token_registration() {
+    let directory = root().join("sdk/nodejs");
+    if std::env::var_os("CI").is_none()
+        && (!directory.join("bin/provider.js").is_file()
+            || !directory.join("node_modules/@pulumi/pulumi").is_dir())
+    {
+        eprintln!("skipped: run the Node SDK build to exercise compiled provider registration");
+        return;
+    }
     let output = Command::new("node")
-        .args(["-e", program.as_str()])
+        .args([
+            "--test",
+            "--test-name-pattern",
+            "provider registers",
+            "tests/virtualKey.test.js",
+        ])
+        .current_dir(directory)
         .output()
         .unwrap();
     assert!(
         output.status.success(),
-        "{}",
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-#[test]
-fn node_environment_token_is_secret() {
-    if !have("node") {
-        eprintln!("skipped: node is required to evaluate the generated constructor");
-        return;
-    }
-    assert_eq!(
-        node_token_input("{}", "\"environment\""),
-        r#"{"secret":"environment"}"#
-    );
-    assert_eq!(
-        node_token_input(r#"{"token": "argument"}"#, "\"environment\""),
-        r#"{"secret":"argument"}"#
-    );
-    assert_eq!(node_token_input("{}", "null"), "null");
 }

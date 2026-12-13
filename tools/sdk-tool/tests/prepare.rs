@@ -168,6 +168,28 @@ fn go_stock() -> Edits {
             &format!("{name}Map{{\"key\": resource}} // resource is returned by New{name}."),
             &format!("{name}Map{{ \"key\": {name}Args{{...}} }}"),
         ));
+        edits.push(edit("\t\"fmt\"\n", ""));
+        for (method, argument, lookup) in [
+            ("Index", "i", format!("vs[0].([]*{name})[vs[1].(int)]")),
+            (
+                "MapIndex",
+                "k",
+                format!("vs[0].(map[string]*{name})[vs[1].(string)]"),
+            ),
+        ] {
+            let path = root().join("sdk/go/busbar").join(filename);
+            let source = read(&path);
+            let signature = format!(") {method}(");
+            let (_, function) = source.split_once(&signature).unwrap();
+            let (_, callback) = function.split_once("\n\treturn ").unwrap();
+            let (callback, _) = callback.split_once("\n\t}).").unwrap();
+            edits.push(edit(
+                callback,
+                &format!(
+                    "pulumi.All(o, {argument}).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn {lookup}"
+                ),
+            ));
+        }
         go.push((format!("busbar/{filename}"), edits));
     }
     go
@@ -196,7 +218,7 @@ fn nodejs_stock() -> Edits {
         (
             "provider.ts".to_string(),
             vec![edit(
-                "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
+                "const token = args?.token ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token !== undefined ? pulumi.secret(token) : undefined;",
                 "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
             )],
         ),
@@ -326,15 +348,47 @@ fn go_secret_accessor_change_fails() {
 }
 
 #[test]
+fn go_prepare_validates_every_file_before_writing() {
+    let temporary = temp();
+    let directory = regenerate(&temporary, "sdk/go", &go_stock());
+    replace_in(
+        &directory.join("busbar/virtualKey.go"),
+        "return vs[0].([]*VirtualKey)[vs[1].(int)]",
+        "return nil",
+    );
+    let before = snapshot(&directory);
+    let error = prepare_go(&directory).unwrap_err();
+    assert!(error.contains("ApplyT"), "{error}");
+    assert_eq!(snapshot(&directory), before);
+}
+
+#[test]
 fn go_token_rewrite_stays_inside_get_token() {
     let temporary = temp();
     let directory = copy(&temporary, "sdk/go");
     let path = directory.join("busbar/config/config.go");
     let later =
         "\nfunc GetUser(ctx *pulumi.Context) string {\n\tvar value string\n\treturn value\n}\n";
-    write(&path, &(read(&path) + later));
+    let stock = read(&path)
+        .replace(
+            "GetToken(ctx *pulumi.Context) pulumi.StringOutput",
+            "GetToken(ctx *pulumi.Context) string",
+        )
+        .replace(
+            "config.TrySecret(ctx, \"busbar:token\")",
+            "config.Try(ctx, \"busbar:token\")",
+        )
+        .replace(
+            "return pulumi.ToSecret(value).(pulumi.StringOutput)",
+            "return value",
+        );
+    write(&path, &(stock + later));
     prepare_go(&directory).unwrap();
-    assert!(read(&path).ends_with(later));
+    let prepared = read(&path);
+    assert!(prepared.contains("return pulumi.ToSecret(value).(pulumi.StringOutput)"));
+    assert!(prepared.ends_with(later));
+    prepare_go(&directory).unwrap();
+    assert_eq!(read(&path), prepared);
 }
 
 #[test]

@@ -5,6 +5,7 @@ package busbar
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 
 	"errors"
@@ -308,8 +309,12 @@ func (o ConfigArrayOutput) ToConfigArrayOutputWithContext(ctx context.Context) C
 }
 
 func (o ConfigArrayOutput) Index(i pulumi.IntInput) ConfigOutput {
-	return pulumi.All(o, i).ApplyT(func(vs []interface{}) *Config {
-		return vs[0].([]*Config)[vs[1].(int)]
+	return pulumi.All(o, i).ApplyT(func(vs []interface{}) (*Config, error) {
+		resources, index := vs[0].([]*Config), vs[1].(int)
+		if index < 0 || index >= len(resources) {
+			return nil, fmt.Errorf("Config index %d out of bounds for length %d", index, len(resources))
+		}
+		return resources[index], nil
 	}).(ConfigOutput)
 }
 
@@ -328,8 +333,13 @@ func (o ConfigMapOutput) ToConfigMapOutputWithContext(ctx context.Context) Confi
 }
 
 func (o ConfigMapOutput) MapIndex(k pulumi.StringInput) ConfigOutput {
-	return pulumi.All(o, k).ApplyT(func(vs []interface{}) *Config {
-		return vs[0].(map[string]*Config)[vs[1].(string)]
+	return pulumi.All(o, k).ApplyT(func(vs []interface{}) (*Config, error) {
+		resources, key := vs[0].(map[string]*Config), vs[1].(string)
+		resource, ok := resources[key]
+		if !ok || resource == nil {
+			return nil, fmt.Errorf("Config map has no resource for key %q", key)
+		}
+		return resource, nil
 	}).(ConfigOutput)
 }
 
