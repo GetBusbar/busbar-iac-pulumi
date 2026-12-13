@@ -137,6 +137,8 @@ func GetVirtualKey(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
+	resource.AwsSecretAccessKey = pulumi.ToSecret(resource.AwsSecretAccessKey).(pulumi.StringPtrOutput)
+	resource.Secret = pulumi.ToSecret(resource.Secret).(pulumi.StringPtrOutput)
 	return &resource, nil
 }
 

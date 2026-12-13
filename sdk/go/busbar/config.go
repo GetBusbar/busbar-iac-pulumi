@@ -162,6 +162,7 @@ func GetConfig(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
+	resource.Document = pulumi.ToSecret(resource.Document).(pulumi.StringOutput)
 	return &resource, nil
 }
 

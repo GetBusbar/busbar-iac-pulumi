@@ -158,6 +158,7 @@ func GetHook(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
+	resource.Settings = pulumi.ToSecret(resource.Settings).(pulumi.StringOutput)
 	return &resource, nil
 }
 

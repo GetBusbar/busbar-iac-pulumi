@@ -95,30 +95,57 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             "opts = append(opts[:len(opts):len(opts)], secrets)",
         )?;
         if name != "Provider" {
-            let get_secrets: &[(&str, &str)] = match name {
-                "Config" => &[("Document", "document")],
-                "Hook" => &[("Settings", "settings")],
+            let get_secrets: &[(&str, &str, &str)] = match name {
+                "Config" => &[("Document", "document", "pulumi.StringOutput")],
+                "Hook" => &[("Settings", "settings", "pulumi.StringOutput")],
                 "VirtualKey" => &[
-                    ("AwsSecretAccessKey", "awsSecretAccessKey"),
-                    ("Secret", "secret"),
+                    (
+                        "AwsSecretAccessKey",
+                        "awsSecretAccessKey",
+                        "pulumi.StringPtrOutput",
+                    ),
+                    ("Secret", "secret", "pulumi.StringPtrOutput"),
                 ],
                 _ => &[],
             };
             let mut wrap_fields = String::new();
+            let mut wrap_outputs = String::new();
             let mut secret_names = String::new();
-            for (field, key) in get_secrets {
+            for (field, key, out_type) in get_secrets {
                 wrap_fields.push_str(&format!(
                     "\t\tif state.{field} != nil {{\n\t\t\tstate.{field} = pulumi.ToSecret(state.{field}).(pulumi.StringPtrInput)\n\t\t}}\n"
+                ));
+                wrap_outputs.push_str(&format!(
+                    "\tresource.{field} = pulumi.ToSecret(resource.{field}).({out_type})\n"
                 ));
                 secret_names.push_str(&format!("\t\t\"{key}\",\n"));
             }
             let get_anchor = format!(
-                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n\terr := ctx.ReadResource("
             );
             let get_replacement = format!(
-                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n"
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n\terr := ctx.ReadResource("
             );
             source = go(&source, &get_anchor, &get_replacement)?;
+            let ret_anchor = format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &resource, nil\n",
+                match name {
+                    "Config" => "config",
+                    "Hook" => "hook",
+                    "VirtualKey" => "virtualKey",
+                    _ => unreachable!(),
+                }
+            );
+            let ret_replacement = format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{wrap_outputs}\treturn &resource, nil\n",
+                match name {
+                    "Config" => "config",
+                    "Hook" => "hook",
+                    "VirtualKey" => "virtualKey",
+                    _ => unreachable!(),
+                }
+            );
+            source = go(&source, &ret_anchor, &ret_replacement)?;
             source = go(
                 &source,
                 &format!("{name}Array{{ {name}Args{{...}} }}"),

@@ -99,15 +99,30 @@ fn go_stock() -> Edits {
         "busbar/provider.go".to_string(),
         vec![copy_args.clone(), copy_opts.clone()],
     ));
-    for (name, filename, get_secrets) in [
-        ("Config", "config.go", &[("Document", "document")][..]),
-        ("Hook", "hook.go", &[("Settings", "settings")][..]),
+    for (name, filename, module, get_secrets) in [
+        (
+            "Config",
+            "config.go",
+            "config",
+            &[("Document", "document", "pulumi.StringOutput")][..],
+        ),
+        (
+            "Hook",
+            "hook.go",
+            "hook",
+            &[("Settings", "settings", "pulumi.StringOutput")][..],
+        ),
         (
             "VirtualKey",
             "virtualKey.go",
+            "virtualKey",
             &[
-                ("AwsSecretAccessKey", "awsSecretAccessKey"),
-                ("Secret", "secret"),
+                (
+                    "AwsSecretAccessKey",
+                    "awsSecretAccessKey",
+                    "pulumi.StringPtrOutput",
+                ),
+                ("Secret", "secret", "pulumi.StringPtrOutput"),
             ][..],
         ),
     ] {
@@ -116,10 +131,14 @@ fn go_stock() -> Edits {
             edits.push(copy_args.clone());
         }
         let mut wrap_fields = String::new();
+        let mut wrap_outputs = String::new();
         let mut secret_names = String::new();
-        for (field, key) in get_secrets {
+        for (field, key, out_type) in get_secrets {
             wrap_fields.push_str(&format!(
                 "\t\tif state.{field} != nil {{\n\t\t\tstate.{field} = pulumi.ToSecret(state.{field}).(pulumi.StringPtrInput)\n\t\t}}\n"
+            ));
+            wrap_outputs.push_str(&format!(
+                "\tresource.{field} = pulumi.ToSecret(resource.{field}).({out_type})\n"
             ));
             secret_names.push_str(&format!("\t\t\"{key}\",\n"));
         }
@@ -129,6 +148,14 @@ fn go_stock() -> Edits {
             ),
             &format!(
                 "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
+            ),
+        ));
+        edits.push(edit(
+            &format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{wrap_outputs}\treturn &resource, nil\n"
+            ),
+            &format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &resource, nil\n"
             ),
         ));
         edits.push(edit(
