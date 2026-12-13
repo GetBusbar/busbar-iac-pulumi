@@ -104,6 +104,9 @@ fn ci_runs_on_the_promotion_branches() {
     for branch in ["\"qa\"", "\"main\""] {
         assert!(rules.contains(branch), "no pipeline for pushes to {branch}");
     }
+    assert!(rules.contains(
+        r#"$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^(dev|qa|main|train\/.+)$/"#
+    ));
     assert!(rules.contains("$CI_COMMIT_TAG"), "no pipeline for tags");
 }
 
@@ -133,13 +136,21 @@ fn ci_never_auto_installs_a_rust_toolchain() {
 
 #[test]
 fn ci_runs_only_when_expected() {
-    // Owner directive #50: only v* release tags, and branch pushes only on dev, qa, main and the merge train;
+    // Only stable v0/v1 release tags and pushes to the supported branches.
     // archive/* tags, other tags and feature-branch pushes get no pipeline.
     let rules = block(&ci(), "workflow").join("\n");
-    assert!(
-        rules.contains("- if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^v[0-9]/'\n      when: never"),
-        "no never-guard for tags other than v* releases"
-    );
+    let pattern = rules
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("- if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /")?
+                .strip_suffix("/'")
+        })
+        .expect("missing release tag guard");
+    assert!(rules.contains(&format!("{pattern}/'\n      when: never")));
+    assert!(pattern.starts_with("^v(0|1)\\."));
+    assert!(pattern.ends_with(")$"));
+    assert_eq!(pattern.matches(&u64::MAX.to_string()).count(), 2);
     assert!(
         rules.contains(
             r#"- if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH !~ /^(dev|qa|main|train\/.+)$/'

@@ -42,7 +42,14 @@ go get github.com/getbusbar/pulumi-busbar/sdk/go/busbar
 ## Configuration
 
 The provider reads the same settings as the upstream Terraform provider. Set them
-with `pulumi config set busbar:<key>` or via environment variables:
+with `pulumi config set busbar:<key>` for non-secret settings or use the
+environment variables below. For secret stack settings, run these commands and
+enter each value at the prompt:
+
+```bash
+pulumi config set --secret busbar:token
+pulumi config set --secret busbar:clientKeyPem
+```
 
 | Config key        | Env var               | Description                                              |
 | ----------------- | --------------------- | -------------------------------------------------------- |
@@ -101,9 +108,10 @@ make drift         # regenerate everything and fail if the tree is dirty
 
 ## Releases
 
-No automation runs on tags in this repository. A release is cut from a checkout
-of the stable `v0.x.y` or `v1.x.y` root tag with `sdk-tool release`
-(`tools/sdk-tool`); every step refuses to run unless `HEAD` is that tag:
+GitLab runs validation on supported version tags. Maintainers publish the provider
+and SDKs manually from a checkout of the stable `v0.x.y` or `v1.x.y` root tag.
+Run `sdk-tool release` from the tagged commit. Have one maintainer manage the
+GitHub draft and its assets until publication is complete:
 
 ```bash
 make build VERSION="$VERSION"
@@ -116,7 +124,9 @@ release publish-provider "$VERSION"  # GitHub release assets (gh); publishes the
 
 The archives cover Linux, macOS, and Windows on amd64 and arm64 and use Pulumi's
 `pulumi-resource-busbar-vVERSION-OS-ARCH.tar.gz` naming, with a `SHA256SUMS`
-file. The Windows archive contains the `.exe` binary.
+file. The Windows archive contains the `.exe` binary. Use a dedicated
+archive destination for each version. Replacing an existing archive set
+requires a filesystem that supports atomic directory exchange on macOS or Linux.
 
 The Go module lives in `sdk/`, so `publish-sdk` pushes `sdk/vVERSION` pointing
 to a commit of the generated SDK descended from the root release tag.

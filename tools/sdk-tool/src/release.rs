@@ -4,7 +4,8 @@ use crate::archive::{self, Member};
 use crate::json::{self, Value};
 use crate::sha256::{self, Sha256};
 use crate::temp::TempDir;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
@@ -26,6 +27,53 @@ pub const SDK_MANIFESTS: [(&str, usize); 3] = [
     ("sdk/nodejs/package.json", 4),
     ("sdk/python/pulumi_busbar/pulumi-plugin.json", 2),
     ("sdk/go/busbar/pulumi-plugin.json", 2),
+];
+
+const RELEASE_PATHS: &[&str] = &[
+    "sdk/go/.gitattributes",
+    "sdk/go/busbar/config.go",
+    "sdk/go/busbar/config/config.go",
+    "sdk/go/busbar/doc.go",
+    "sdk/go/busbar/getInfo.go",
+    "sdk/go/busbar/hook.go",
+    "sdk/go/busbar/init.go",
+    "sdk/go/busbar/internal/pulumiUtilities.go",
+    "sdk/go/busbar/internal/pulumiVersion.go",
+    "sdk/go/busbar/provider.go",
+    "sdk/go/busbar/pulumi-plugin.json",
+    "sdk/go/busbar/virtualKey.go",
+    "sdk/nodejs/.gitattributes",
+    "sdk/nodejs/.gitignore",
+    "sdk/nodejs/README.md",
+    "sdk/nodejs/config/index.ts",
+    "sdk/nodejs/config/vars.ts",
+    "sdk/nodejs/config_.ts",
+    "sdk/nodejs/getInfo.ts",
+    "sdk/nodejs/hook.ts",
+    "sdk/nodejs/index.ts",
+    "sdk/nodejs/package.json",
+    "sdk/nodejs/provider.ts",
+    "sdk/nodejs/tsconfig.json",
+    "sdk/nodejs/utilities.ts",
+    "sdk/nodejs/virtualKey.ts",
+    "sdk/python/.gitattributes",
+    "sdk/python/.gitignore",
+    "sdk/python/README.md",
+    "sdk/python/pulumi_busbar/README.md",
+    "sdk/python/pulumi_busbar/__init__.py",
+    "sdk/python/pulumi_busbar/_utilities.py",
+    "sdk/python/pulumi_busbar/config/__init__.py",
+    "sdk/python/pulumi_busbar/config/__init__.pyi",
+    "sdk/python/pulumi_busbar/config/vars.py",
+    "sdk/python/pulumi_busbar/config_.py",
+    "sdk/python/pulumi_busbar/get_info.py",
+    "sdk/python/pulumi_busbar/hook.py",
+    "sdk/python/pulumi_busbar/provider.py",
+    "sdk/python/pulumi_busbar/pulumi-plugin.json",
+    "sdk/python/pulumi_busbar/py.typed",
+    "sdk/python/pulumi_busbar/virtual_key.py",
+    "sdk/python/setup.py",
+    "provider/cmd/pulumi-resource-busbar/schema-embed.json",
 ];
 
 // Provider inputs that must match the root tag exactly. The embedded schema is
@@ -105,6 +153,7 @@ fn lines(text: &str) -> Vec<String> {
 pub struct Cmd {
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    pub stdout_file: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     /// The caller handles expected failures itself, so stderr is not echoed.
     pub quiet: bool,
@@ -172,6 +221,9 @@ impl Runner for System {
             .stdin(Stdio::inherit());
         for (key, value) in self.env.iter().chain(cmd.env.iter()) {
             command.env(key, value);
+        }
+        if let Some(path) = &cmd.stdout_file {
+            command.stdout(File::create(path).map_err(|error| failure(path, error))?);
         }
         let output = match command.output() {
             Ok(output) => output,
@@ -309,27 +361,100 @@ fn replace_sdk_version(source: &str, declaration: &str) -> (String, usize) {
     (out, count)
 }
 
-fn release_assets(text: &str) -> Result<(Vec<String>, bool), Error> {
+fn release_asset_names(version: &str) -> Vec<String> {
+    TARGETS
+        .iter()
+        .map(|(system, arch)| archive_name(version, system, arch))
+        .chain(std::iter::once(CHECKSUMS_NAME.to_string()))
+        .collect()
+}
+
+fn github_repo(url: &str) -> Result<&str, Error> {
+    let repository = url
+        .strip_prefix("https://github.com/")
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .ok_or_else(|| Error::Refusal("origin must point to a GitHub repository".to_string()))?;
+    let repository = repository.strip_suffix(".git").unwrap_or(repository);
+    let valid = |part: &str| {
+        !matches!(part, "" | "." | "..")
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    if !repository
+        .split_once('/')
+        .is_some_and(|(owner, name)| valid(owner) && valid(name))
+    {
+        return refuse("origin must identify a GitHub owner and repository");
+    }
+    Ok(repository)
+}
+
+fn numeric_id(value: &Value) -> Option<u64> {
+    match value {
+        Value::Number(number) => number.parse().ok().filter(|id| *id != 0),
+        _ => None,
+    }
+}
+
+struct ReleaseAssets {
+    id: u64,
+    draft: bool,
+    assets: BTreeMap<String, u64>,
+}
+
+fn release_assets(text: &str, repo: &str, tag: &str, rest: bool) -> Result<ReleaseAssets, Error> {
     let invalid =
-        |detail: &str| Error::Failure(format!("unexpected `gh release view` output: {detail}"));
-    let release = json::parse(text).map_err(|error| invalid(error.as_str()))?;
-    let mut names = Vec::new();
+        |detail: &str| Error::Failure(format!("invalid GitHub release metadata: {detail}"));
+    let release = json::parse(text).map_err(|error| invalid(&error))?;
+    let (id_key, draft_key, tag_key) = if rest {
+        ("id", "draft", "tag_name")
+    } else {
+        ("databaseId", "isDraft", "tagName")
+    };
+    if release.get(tag_key).and_then(Value::as_str) != Some(tag) {
+        return Err(invalid("unexpected tag"));
+    }
+    let id = release
+        .get(id_key)
+        .and_then(numeric_id)
+        .ok_or_else(|| invalid("missing release ID"))?;
+    let draft = release
+        .get(draft_key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| invalid("missing draft status"))?;
+    let mut assets = BTreeMap::new();
     for asset in release
         .get("assets")
         .and_then(Value::as_array)
-        .ok_or_else(|| invalid("no assets list"))?
+        .ok_or_else(|| invalid("missing asset list"))?
     {
         let name = asset
             .get("name")
             .and_then(Value::as_str)
             .ok_or_else(|| invalid("asset without a name"))?;
-        names.push(name.to_string());
+        let asset_id = if rest {
+            asset.get("id").and_then(numeric_id)
+        } else {
+            let prefix = format!("https://api.github.com/repos/{repo}/releases/assets/");
+            asset
+                .get("apiUrl")
+                .and_then(Value::as_str)
+                .and_then(|url| {
+                    let (base, id) = url.rsplit_once('/')?;
+                    base.eq_ignore_ascii_case(prefix.trim_end_matches('/'))
+                        .then_some(id)
+                })
+                .and_then(|id| id.parse().ok())
+                .filter(|id| *id != 0)
+        }
+        .ok_or_else(|| invalid("missing asset ID"))?;
+        if assets.insert(name.to_string(), asset_id).is_some() {
+            return Err(invalid("duplicate asset name"));
+        }
     }
-    let draft = release
-        .get("isDraft")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| invalid("no isDraft flag"))?;
-    Ok((names, draft))
+    Ok(ReleaseAssets { id, draft, assets })
 }
 
 pub struct Release<R: Runner> {
@@ -349,6 +474,7 @@ impl<R: Runner> Release<R> {
         Cmd {
             args: args.iter().map(|arg| arg.to_string()).collect(),
             cwd: self.root.clone(),
+            stdout_file: None,
             env: env
                 .iter()
                 .map(|(key, value)| (key.to_string(), value.to_string()))
@@ -395,11 +521,24 @@ impl<R: Runner> Release<R> {
         Ok(source)
     }
 
-    /// The object id of exactly `reference` on origin, or None if it is absent.
-    fn remote_ref(&mut self, reference: &str) -> Result<Option<String>, Error> {
+    fn origin_url(&mut self, push: bool) -> Result<String, Error> {
+        let mut args = vec!["git", "remote", "get-url", "--all"];
+        if push {
+            args.push("--push");
+        }
+        args.push("origin");
+        let urls = self.run(&args)?;
+        if urls.lines().count() != 1 || urls.starts_with('-') {
+            return refuse("origin must resolve to exactly one release destination");
+        }
+        Ok(urls)
+    }
+
+    /// The object id of exactly `reference` at the verified destination.
+    fn remote_ref(&mut self, remote: &str, reference: &str) -> Result<Option<String>, Error> {
         // ls-remote patterns match any ref ending in the pattern at a '/' boundary
         // (refs/heads/refs/tags/v1.2.3 matches refs/tags/v1.2.3), so compare full names.
-        let listing = self.run(&["git", "ls-remote", "--refs", "origin", reference])?;
+        let listing = self.run(&["git", "ls-remote", "--refs", "--", remote, reference])?;
         for line in listing.lines() {
             let (object, name) = line.split_once('\t').unwrap_or((line, ""));
             if name == reference {
@@ -410,10 +549,10 @@ impl<R: Runner> Release<R> {
     }
 
     /// The published root tag must exist and be the local root tag; gh/git never create one.
-    fn require_remote_root_tag(&mut self, version: &str) -> Result<(), Error> {
+    fn require_remote_root_tag(&mut self, remote: &str, version: &str) -> Result<(), Error> {
         let tag = format!("v{version}");
         let reference = format!("refs/tags/{tag}");
-        let Some(remote) = self.remote_ref(&reference)? else {
+        let Some(remote) = self.remote_ref(remote, &reference)? else {
             return refuse(format!("missing remote root tag {tag}"));
         };
         if remote != self.run(&["git", "rev-parse", reference.as_str()])? {
@@ -495,15 +634,14 @@ impl<R: Runner> Release<R> {
             ));
         }
         let destination = absolute(destination)?;
-        fs::create_dir_all(&destination).map_err(|error| failure(&destination, error))?;
-        // A stale checksum file must never survive a failed rebuild.
-        let checksums_path = destination.join(CHECKSUMS_NAME);
-        match fs::remove_file(&checksums_path) {
-            Err(error) if error.kind() != ErrorKind::NotFound => {
-                return Err(failure(&checksums_path, error))
-            }
-            _ => {}
-        }
+        let parent = destination.parent().ok_or_else(|| {
+            Error::Refusal("archive destination must have a parent directory".to_string())
+        })?;
+        fs::create_dir_all(parent).map_err(|error| failure(parent, error))?;
+        let staging = TempDir::in_directory(parent, ".busbar-archives-")
+            .map_err(|error| failure(parent, error))?;
+        let bundle = staging.path().join("bundle");
+        fs::create_dir(&bundle).map_err(|error| failure(&bundle, error))?;
         let temporary =
             TempDir::new("busbar-release-").map_err(|error| Error::Failure(error.to_string()))?;
         let license = self.root.join("LICENSE");
@@ -518,7 +656,9 @@ impl<R: Runner> Release<R> {
                 "pulumi-resource-busbar"
             };
             let binary = temporary.path().join(name);
-            let output = binary.to_string_lossy().into_owned();
+            let output = binary
+                .to_str()
+                .ok_or_else(|| failure(&binary, "compiler output path must be valid UTF-8"))?;
             // Build only from go.mod/go.sum: ignore any go.work and vendor directory.
             // Nonempty GOFLAGS takes precedence over defaults saved by go env -w.
             // Generic downloads must use baseline CPU instruction sets.
@@ -529,7 +669,7 @@ impl<R: Runner> Release<R> {
                     "-buildvcs=false",
                     "-mod=readonly",
                     "-o",
-                    output.as_str(),
+                    output,
                     "-ldflags",
                     ldflags.as_str(),
                     "./cmd/pulumi-resource-busbar",
@@ -547,7 +687,7 @@ impl<R: Runner> Release<R> {
             );
             build.cwd = self.root.join("provider");
             self.runner.run(&build)?;
-            let archive_path = destination.join(archive_name(version, system, arch));
+            let archive_path = bundle.join(archive_name(version, system, arch));
             archive::write_tar_gz(
                 &archive_path,
                 &[
@@ -566,14 +706,62 @@ impl<R: Runner> Release<R> {
             .map_err(Error::Failure)?;
             checksums.push_str(&checksum_line(&archive_path)?);
         }
-        write(&checksums_path, &checksums)
+        write(&bundle.join(CHECKSUMS_NAME), &checksums)?;
+        let archive_names = release_asset_names(version);
+        let entries = match fs::read_dir(&destination) {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => return Err(failure(&destination, error)),
+        };
+        if let Some(entries) = entries {
+            for entry in entries {
+                let entry = entry.map_err(|error| failure(&destination, error))?;
+                if !archive_names
+                    .iter()
+                    .any(|name| entry.file_name() == OsStr::new(name))
+                    || !entry
+                        .file_type()
+                        .map_err(|error| failure(&entry.path(), error))?
+                        .is_file()
+                {
+                    return refuse(format!(
+                        "archive destination contains an unrelated entry: {}",
+                        entry.path().display()
+                    ));
+                }
+            }
+        }
+        archive::publish_set(&bundle, &destination).map_err(|error| failure(&destination, error))
     }
 
     /// Push the deterministic sdk/vVERSION commit; returns its id.
     pub fn publish_sdk(&mut self, version: &str) -> Result<String, Error> {
         validate_version(version)?;
         let source = self.require_release_head(version)?;
-        self.require_remote_root_tag(version)?;
+        let remote = self.origin_url(true)?;
+        // An explicit push URL prevents Git from reapplying pushInsteadOf to
+        // the already-resolved URL. Check that insteadOf cannot redirect it.
+        let url = format!("remote.sdk-tool-publish.url={remote}");
+        let push_url = format!("remote.sdk-tool-publish.pushurl={remote}");
+        let git = [
+            "git",
+            "-c",
+            "remote.sdk-tool-publish.url=",
+            "-c",
+            &url,
+            "-c",
+            "remote.sdk-tool-publish.pushurl=",
+            "-c",
+            &push_url,
+        ];
+        let mut check = git.to_vec();
+        check.extend(["ls-remote", "--get-url", "--", "sdk-tool-publish"]);
+        if self.run(&check)? != remote
+            || self.run(&["git", "ls-remote", "--get-url", "--", &remote])? != remote
+        {
+            return refuse("Git URL rewrites alter the resolved release destination");
+        }
+        self.require_remote_root_tag(&remote, version)?;
         let mut stamped = true;
         for (relative, _) in SDK_MANIFESTS {
             let manifest = read_json(&self.root.join(relative))?;
@@ -585,6 +773,42 @@ impl<R: Runner> Release<R> {
             || !read(&self.root.join(GO_VERSION_PATH))?.contains(&go_version_declaration(version))
         {
             return refuse("run prepare before publishing the SDK");
+        }
+        let exclusions: Vec<String> = RELEASE_PATHS
+            .iter()
+            .map(|path| format!(":(exclude,literal){path}"))
+            .collect();
+        let mut status = vec![
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            "sdk",
+        ];
+        status.extend(exclusions.iter().map(String::as_str));
+        let unrelated = self.run(&status)?;
+        let untracked = self.run(&[
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "sdk",
+        ])?;
+        let mut tracked = vec!["git", "ls-files", "-v", "--", "sdk"];
+        tracked.extend(exclusions.iter().map(String::as_str));
+        let hidden: Vec<String> = lines(&self.run(&tracked)?)
+            .into_iter()
+            .filter(|line| {
+                line.starts_with('S') || line.starts_with(|flag: char| flag.is_lowercase())
+            })
+            .collect();
+        if !unrelated.is_empty() || !untracked.is_empty() || !hidden.is_empty() {
+            return refuse(format!(
+                "unrelated SDK changes relative to the root tag: {unrelated} {untracked} {}",
+                hidden.join(", ")
+            ));
         }
         // An isolated index includes only generated SDKs/schema, never build output
         // or unrelated staged changes. A deterministic commit makes retries safe.
@@ -598,15 +822,15 @@ impl<R: Runner> Release<R> {
                 .into_owned();
             let env = [("GIT_INDEX_FILE", index.as_str())];
             self.run_env(&["git", "read-tree", source.as_str()], &env)?;
-            self.run_env(
-                &[
-                    "git",
-                    "add",
-                    "sdk",
-                    "provider/cmd/pulumi-resource-busbar/schema-embed.json",
-                ],
-                &env,
-            )?;
+            let mut list = vec!["git", "ls-files", "--"];
+            list.extend(RELEASE_PATHS);
+            let generated = self.run_env(&list, &env)?;
+            let mut add = vec!["git", "add", "--update", "--"];
+            if generated.is_empty() {
+                return refuse("root tag contains no generated release files");
+            }
+            add.extend(generated.lines());
+            self.run_env(&add, &env)?;
             // The tag is public and immutable: publish only modifications of files
             // at the root tag, never added, renamed or deleted files (credentials,
             // venvs, scratch files, stale generation).
@@ -656,7 +880,7 @@ impl<R: Runner> Release<R> {
             &env,
         )?;
         let tag = format!("refs/tags/sdk/v{version}");
-        match self.remote_ref(&tag)? {
+        match self.remote_ref(&remote, &tag)? {
             // The tag is pushed as a lightweight tag, so its remote id is the commit.
             Some(existing) => {
                 if existing != commit {
@@ -666,7 +890,9 @@ impl<R: Runner> Release<R> {
             None => {
                 // A simultaneous publisher can only make this fail; no force update.
                 let refspec = format!("{commit}:{tag}");
-                self.run(&["git", "push", "origin", refspec.as_str()])?;
+                let mut push = git.to_vec();
+                push.extend(["push", "--no-follow-tags", "sdk-tool-publish", &refspec]);
+                self.run(&push)?;
             }
         }
         Ok(commit)
@@ -676,99 +902,162 @@ impl<R: Runner> Release<R> {
     pub fn publish_provider(&mut self, version: &str, destination: &Path) -> Result<(), Error> {
         validate_version(version)?;
         let destination = absolute(destination)?;
-        let archive_names: Vec<String> = TARGETS
-            .iter()
-            .map(|(system, arch)| archive_name(version, system, arch))
-            .collect();
-        let mut names = archive_names.clone();
-        names.push(CHECKSUMS_NAME.to_string());
+        let names = release_asset_names(version);
+        let staged = TempDir::new("busbar-release-assets-")
+            .map_err(|error| Error::Failure(error.to_string()))?;
         for name in &names {
-            if !destination.join(name).is_file() {
+            let path = destination.join(name);
+            if !path.is_file() {
                 return refuse(format!("missing release asset: {name}"));
             }
+            fs::copy(&path, staged.path().join(name)).map_err(|error| failure(&path, error))?;
         }
-        // Publish only archives that SHA256SUMS describes exactly.
         let mut expected = String::new();
-        for name in &archive_names {
-            expected.push_str(&checksum_line(&destination.join(name))?);
+        for name in &names[..names.len() - 1] {
+            expected.push_str(&checksum_line(&staged.path().join(name))?);
         }
-        if read(&destination.join(CHECKSUMS_NAME))? != expected {
+        if read(&staged.path().join(CHECKSUMS_NAME))? != expected {
             return refuse("SHA256SUMS does not match the provider archives; rerun archives");
         }
+
         let tag = format!("v{version}");
         self.require_release_head(version)?;
-        // Verify the remote root tag; gh must never implicitly create one.
-        self.require_remote_root_tag(version)?;
-        let (existing, draft) = match self.run_quiet(&[
+        let remote = self.origin_url(false)?;
+        let repo = github_repo(&remote)?;
+        let reference = format!("refs/tags/{tag}");
+        let local = self.run(&["git", "rev-parse", &reference])?;
+        let ref_endpoint = format!("repos/{repo}/git/ref/tags/{tag}");
+        let github = self.run(&[
+            "gh",
+            "api",
+            "--hostname",
+            "github.com",
+            &ref_endpoint,
+            "--jq",
+            ".object.sha",
+        ])?;
+        if github != local {
+            return refuse(format!("GitHub {tag} is not the local root release tag"));
+        }
+        let gh_repo = format!("github.com/{repo}");
+        let view = [
             "gh",
             "release",
             "view",
             tag.as_str(),
+            "--repo",
+            gh_repo.as_str(),
             "--json",
-            "assets,isDraft",
-        ]) {
-            Ok(text) => release_assets(&text)?,
-            Err(Error::Command { args, code, stderr }) => {
-                if !stderr.contains("release not found") {
-                    eprint!("{stderr}");
-                    return Err(Error::Command { args, code, stderr });
-                }
+            "assets,databaseId,isDraft,tagName",
+        ];
+        let metadata = match self.run_quiet(&view) {
+            Ok(text) => release_assets(&text, repo, &tag, false)?,
+            Err(Error::Command { stderr, .. }) if stderr.contains("release not found") => {
                 let notes = format!("Busbar Pulumi provider and SDKs {tag}.");
                 self.run(&[
                     "gh",
                     "release",
                     "create",
-                    tag.as_str(),
+                    &tag,
+                    "--repo",
+                    &gh_repo,
                     "--verify-tag",
                     "--draft",
                     "--title",
-                    tag.as_str(),
+                    &tag,
                     "--notes",
-                    notes.as_str(),
+                    &notes,
                 ])?;
-                (Vec::new(), true)
+                let created = release_assets(&self.run(&view)?, repo, &tag, false)?;
+                if !created.draft {
+                    return refuse(format!("new release {tag} is no longer a draft"));
+                }
+                created
             }
             Err(error) => return Err(error),
         };
-        // Publishing the draft would expose every asset on it, so allow only ours.
-        let unexpected: BTreeSet<&str> = existing
-            .iter()
+        let expected_names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+        let unexpected: Vec<&str> = metadata
+            .assets
+            .keys()
             .map(String::as_str)
-            .filter(|name| !names.iter().any(|ours| ours.as_str() == *name))
+            .filter(|name| !expected_names.contains(name))
             .collect();
         if !unexpected.is_empty() {
-            let unexpected: Vec<&str> = unexpected.into_iter().collect();
             return refuse(format!(
                 "release {tag} has unexpected assets: {}",
                 unexpected.join(", ")
             ));
         }
-        // Never clobber assets on a retry. Byte differences require investigation.
-        let temporary = TempDir::new("busbar-release-assets-")
-            .map_err(|error| Error::Failure(error.to_string()))?;
-        let directory = temporary.path().to_string_lossy().into_owned();
-        for name in &names {
-            if existing.contains(name) {
-                self.run(&[
+
+        // gh api uses explicit REST paths and --hostname in place of --repo.
+        // Preflight every existing asset before changing the release.
+        for (name, id) in &metadata.assets {
+            let download = TempDir::new("busbar-release-download-")
+                .map_err(|error| Error::Failure(error.to_string()))?;
+            let path = download.path().join(name);
+            let endpoint = format!("repos/{repo}/releases/assets/{id}");
+            let mut command = self.command(
+                &[
                     "gh",
-                    "release",
-                    "download",
-                    tag.as_str(),
-                    "--pattern",
-                    name.as_str(),
-                    "--dir",
-                    directory.as_str(),
-                ])?;
-                if !same_asset(&destination.join(name), &temporary.path().join(name))? {
-                    return refuse(format!("refusing to replace existing release asset {name}"));
-                }
-            } else {
-                let path = destination.join(name).to_string_lossy().into_owned();
-                self.run(&["gh", "release", "upload", tag.as_str(), path.as_str()])?;
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    &endpoint,
+                    "-H",
+                    "Accept: application/octet-stream",
+                ],
+                &[],
+                false,
+            );
+            command.stdout_file = Some(path.clone());
+            self.runner.run(&command)?;
+            if !same_asset(&staged.path().join(name), &path)? {
+                return refuse(format!("refusing to replace existing release asset {name}"));
             }
         }
-        if draft {
-            self.run(&["gh", "release", "edit", tag.as_str(), "--draft=false"])?;
+        for name in &names {
+            if !metadata.assets.contains_key(name) {
+                let mut command = self.command(
+                    &["gh", "release", "upload", &tag, "--repo", &gh_repo, name],
+                    &[],
+                    false,
+                );
+                command.cwd = staged.path().to_path_buf();
+                self.runner.run(&command)?;
+            }
+        }
+        if metadata.draft {
+            let endpoint = format!("repos/{repo}/releases/{}", metadata.id);
+            let final_metadata = release_assets(
+                &self.run(&["gh", "api", "--hostname", "github.com", &endpoint])?,
+                repo,
+                &tag,
+                true,
+            )?;
+            let final_names: BTreeSet<&str> =
+                final_metadata.assets.keys().map(String::as_str).collect();
+            if final_metadata.id != metadata.id
+                || !final_metadata.draft
+                || final_names != expected_names
+                || metadata
+                    .assets
+                    .iter()
+                    .any(|(name, id)| final_metadata.assets.get(name) != Some(id))
+            {
+                return refuse(format!("release {tag} draft or asset inventory changed"));
+            }
+            self.run(&[
+                "gh",
+                "api",
+                "--hostname",
+                "github.com",
+                &endpoint,
+                "--method",
+                "PATCH",
+                "-F",
+                "draft=false",
+            ])?;
         }
         Ok(())
     }
@@ -779,19 +1068,19 @@ const USAGE: &str =
 
 /// `release ACTION VERSION [--destination DIR]`, returning the process exit code.
 pub fn cli<R: Runner>(
-    args: &[String],
+    args: &[impl AsRef<OsStr>],
     release: &mut Release<R>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
     let mut positional: Vec<&str> = Vec::new();
-    let mut destination = "dist/provider".to_string();
+    let mut destination = PathBuf::from("dist/provider");
     let mut index = 0;
     while index < args.len() {
-        let arg = args[index].as_str();
+        let arg = args[index].as_ref();
         if arg == "--destination" {
             match args.get(index + 1) {
-                Some(value) => destination = value.clone(),
+                Some(value) => destination = PathBuf::from(value.as_ref()),
                 None => {
                     let _ = writeln!(
                         err,
@@ -803,10 +1092,17 @@ pub fn cli<R: Runner>(
             index += 2;
             continue;
         }
-        if let Some(value) = arg.strip_prefix("--destination=") {
-            destination = value.to_string();
+        if let Some(bytes) = arg.as_encoded_bytes().strip_prefix(b"--destination=") {
+            // The ASCII prefix ends at an encoded character boundary.
+            destination = PathBuf::from(unsafe { OsStr::from_encoded_bytes_unchecked(bytes) });
+        } else if let Some(text) = arg.to_str() {
+            positional.push(text);
         } else {
-            positional.push(arg);
+            let _ = writeln!(
+                err,
+                "{USAGE}\nrelease: error: action and version must be valid UTF-8"
+            );
+            return 2;
         }
         index += 1;
     }
@@ -840,11 +1136,11 @@ pub fn cli<R: Runner>(
     }
     let result = match action {
         "prepare" => release.prepare(version),
-        "archives" => release.archives(version, Path::new(&destination)),
+        "archives" => release.archives(version, &destination),
         "publish-sdk" => release.publish_sdk(version).map(|commit| {
             let _ = writeln!(out, "sdk/v{version}: {commit}");
         }),
-        "publish-provider" => release.publish_provider(version, Path::new(&destination)),
+        "publish-provider" => release.publish_provider(version, &destination),
         _ => Ok(()),
     };
     match result {

@@ -1,5 +1,6 @@
 use sdk_tool::release::{Release, System};
 use sdk_tool::{check_pulumi, prepare, release, repo_root};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -11,7 +12,7 @@ const USAGE: &str = "usage: sdk-tool <command>
   release ACTION VERSION [--destination DIR]
                                       validate | prepare | archives | publish-sdk | publish-provider";
 
-fn prepare_sdk(command: &str, args: &[String], step: fn(&Path) -> Result<(), String>) -> u8 {
+fn prepare_sdk(command: &str, args: &[OsString], step: fn(&Path) -> Result<(), String>) -> u8 {
     let [directory] = args else {
         eprintln!("usage: sdk-tool {command} DIR");
         return 2;
@@ -26,12 +27,22 @@ fn prepare_sdk(command: &str, args: &[String], step: fn(&Path) -> Result<(), Str
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let root = repo_root();
     let mut out = std::io::stdout();
     let mut err = std::io::stderr();
-    let code = match args.first().map(String::as_str) {
-        Some("check-pulumi") => check_pulumi::cli(&args[1..], &root, &mut out, &mut err),
+    let code = match args.first().and_then(|arg| arg.to_str()) {
+        Some("check-pulumi") => {
+            let Some(text) = args[1..]
+                .iter()
+                .map(|arg| arg.to_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+            else {
+                eprintln!("sdk-tool check-pulumi: arguments must be valid UTF-8");
+                return ExitCode::from(2);
+            };
+            check_pulumi::cli(&text, &root, &mut out, &mut err)
+        }
         Some("prepare-go") => i32::from(prepare_sdk("prepare-go", &args[1..], prepare::prepare_go)),
         Some("prepare-nodejs") => i32::from(prepare_sdk(
             "prepare-nodejs",
@@ -46,6 +57,10 @@ fn main() -> ExitCode {
         Some("release") => {
             let mut releaser = Release::new(root, System::default());
             release::cli(&args[1..], &mut releaser, &mut out, &mut err)
+        }
+        None if args.first().is_some_and(|arg| arg.to_str().is_none()) => {
+            eprintln!("sdk-tool: command must be valid UTF-8");
+            2
         }
         _ => {
             eprintln!("{USAGE}");

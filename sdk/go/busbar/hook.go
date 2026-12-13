@@ -5,6 +5,7 @@ package busbar
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 
 	"errors"
@@ -497,8 +498,12 @@ func (o HookArrayOutput) ToHookArrayOutputWithContext(ctx context.Context) HookA
 }
 
 func (o HookArrayOutput) Index(i pulumi.IntInput) HookOutput {
-	return pulumi.All(o, i).ApplyT(func(vs []interface{}) *Hook {
-		return vs[0].([]*Hook)[vs[1].(int)]
+	return pulumi.All(o, i).ApplyT(func(vs []interface{}) (*Hook, error) {
+		resources, index := vs[0].([]*Hook), vs[1].(int)
+		if index < 0 || index >= len(resources) {
+			return nil, fmt.Errorf("Hook index %d out of bounds for length %d", index, len(resources))
+		}
+		return resources[index], nil
 	}).(HookOutput)
 }
 
@@ -517,8 +522,13 @@ func (o HookMapOutput) ToHookMapOutputWithContext(ctx context.Context) HookMapOu
 }
 
 func (o HookMapOutput) MapIndex(k pulumi.StringInput) HookOutput {
-	return pulumi.All(o, k).ApplyT(func(vs []interface{}) *Hook {
-		return vs[0].(map[string]*Hook)[vs[1].(string)]
+	return pulumi.All(o, k).ApplyT(func(vs []interface{}) (*Hook, error) {
+		resources, key := vs[0].(map[string]*Hook), vs[1].(string)
+		resource, ok := resources[key]
+		if !ok || resource == nil {
+			return nil, fmt.Errorf("Hook map has no resource for key %q", key)
+		}
+		return resource, nil
 	}).(HookOutput)
 }
 
