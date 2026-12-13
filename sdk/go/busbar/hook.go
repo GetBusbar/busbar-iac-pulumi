@@ -142,11 +142,23 @@ func NewHook(ctx *pulumi.Context,
 // state properties that are used to uniquely qualify the lookup (nil if not required).
 func GetHook(ctx *pulumi.Context,
 	name string, id pulumi.IDInput, state *HookState, opts ...pulumi.ResourceOption) (*Hook, error) {
+	if state != nil {
+		stateCopy := *state
+		state = &stateCopy
+		if state.Settings != nil {
+			state.Settings = pulumi.ToSecret(state.Settings).(pulumi.StringPtrInput)
+		}
+	}
+	secrets := pulumi.AdditionalSecretOutputs([]string{
+		"settings",
+	})
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	var resource Hook
 	err := ctx.ReadResource("busbar:index/hook:Hook", name, id, state, &resource, opts...)
 	if err != nil {
 		return nil, err
 	}
+	resource.Settings = pulumi.ToSecret(resource.Settings).(pulumi.StringOutput)
 	return &resource, nil
 }
 

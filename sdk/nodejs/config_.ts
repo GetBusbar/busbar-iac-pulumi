@@ -120,7 +120,7 @@ export class Config extends pulumi.CustomResource {
         if (opts.id) {
             const state = argsOrState as ConfigState | undefined;
             resourceInputs["configVersion"] = state?.configVersion;
-            resourceInputs["document"] = state?.document;
+            resourceInputs["document"] = state?.document ? pulumi.secret(state.document) : undefined;
         } else {
             const args = argsOrState as ConfigArgs | undefined;
             if (args?.document === undefined && !opts.urn) {

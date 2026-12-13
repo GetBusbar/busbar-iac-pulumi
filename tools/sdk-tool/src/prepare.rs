@@ -95,6 +95,57 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             "opts = append(opts[:len(opts):len(opts)], secrets)",
         )?;
         if name != "Provider" {
+            let get_secrets: &[(&str, &str, &str)] = match name {
+                "Config" => &[("Document", "document", "pulumi.StringOutput")],
+                "Hook" => &[("Settings", "settings", "pulumi.StringOutput")],
+                "VirtualKey" => &[
+                    (
+                        "AwsSecretAccessKey",
+                        "awsSecretAccessKey",
+                        "pulumi.StringPtrOutput",
+                    ),
+                    ("Secret", "secret", "pulumi.StringPtrOutput"),
+                ],
+                _ => &[],
+            };
+            let mut wrap_fields = String::new();
+            let mut wrap_outputs = String::new();
+            let mut secret_names = String::new();
+            for (field, key, out_type) in get_secrets {
+                wrap_fields.push_str(&format!(
+                    "\t\tif state.{field} != nil {{\n\t\t\tstate.{field} = pulumi.ToSecret(state.{field}).(pulumi.StringPtrInput)\n\t\t}}\n"
+                ));
+                wrap_outputs.push_str(&format!(
+                    "\tresource.{field} = pulumi.ToSecret(resource.{field}).({out_type})\n"
+                ));
+                secret_names.push_str(&format!("\t\t\"{key}\",\n"));
+            }
+            let get_anchor = format!(
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n\terr := ctx.ReadResource("
+            );
+            let get_replacement = format!(
+                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n\terr := ctx.ReadResource("
+            );
+            source = go(&source, &get_anchor, &get_replacement)?;
+            let ret_anchor = format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &resource, nil\n",
+                match name {
+                    "Config" => "config",
+                    "Hook" => "hook",
+                    "VirtualKey" => "virtualKey",
+                    _ => unreachable!(),
+                }
+            );
+            let ret_replacement = format!(
+                "\terr := ctx.ReadResource(\"busbar:index/{}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{wrap_outputs}\treturn &resource, nil\n",
+                match name {
+                    "Config" => "config",
+                    "Hook" => "hook",
+                    "VirtualKey" => "virtualKey",
+                    _ => unreachable!(),
+                }
+            );
+            source = go(&source, &ret_anchor, &ret_replacement)?;
             source = go(
                 &source,
                 &format!("{name}Array{{ {name}Args{{...}} }}"),
@@ -183,9 +234,31 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
         "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
     )?;
 
+    let mut resource_files = Vec::new();
+    for (filename, keys) in [
+        ("config_.ts", &["document"][..]),
+        ("hook.ts", &["settings"][..]),
+        ("virtualKey.ts", &["awsSecretAccessKey", "secret"][..]),
+    ] {
+        let resource_path = directory.join(filename);
+        let mut resource = read(&resource_path)?;
+        for key in keys {
+            resource = node(
+                &resource,
+                &format!("resourceInputs[\"{key}\"] = state?.{key};"),
+                &format!("resourceInputs[\"{key}\"] = state?.{key} ? pulumi.secret(state.{key}) : undefined;"),
+            )?;
+        }
+        resource_files.push((resource_path, resource));
+    }
+
     write(&path, &package_out)?;
     write(&config_path, &config)?;
-    write(&provider_path, &provider)
+    write(&provider_path, &provider)?;
+    for (resource_path, resource) in resource_files {
+        write(&resource_path, &resource)?;
+    }
+    Ok(())
 }
 
 /// The methods of the generated `_ExportableConfig` class, as (name, text).
@@ -325,8 +398,30 @@ pub fn prepare_python(directory: &Path) -> Result<(), String> {
         "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
         "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
     )?;
+    let mut resource_files = Vec::new();
+    for (filename, keys) in [
+        ("config_.py", &["document"][..]),
+        ("hook.py", &["settings"][..]),
+        ("virtual_key.py", &["aws_secret_access_key", "secret"][..]),
+    ] {
+        let resource_path = directory.join("pulumi_busbar").join(filename);
+        let mut resource = read(&resource_path)?;
+        for key in keys {
+            resource = python(
+                &resource,
+                &format!("\n        __props__.__dict__[\"{key}\"] = {key}\n"),
+                &format!(
+                    "\n        __props__.__dict__[\"{key}\"] = None if {key} is None else pulumi.Output.secret({key})\n"
+                ),
+            )?;
+        }
+        resource_files.push((resource_path, resource));
+    }
     let readme = read(&directory.join("pulumi_busbar/README.md"))?;
     write(&stub_path, &stub)?;
     write(&runtime_path, &source)?;
+    for (resource_path, resource) in resource_files {
+        write(&resource_path, &resource)?;
+    }
     write(&directory.join("README.md"), &readme)
 }

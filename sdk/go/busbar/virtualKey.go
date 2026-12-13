@@ -117,11 +117,28 @@ func NewVirtualKey(ctx *pulumi.Context,
 // state properties that are used to uniquely qualify the lookup (nil if not required).
 func GetVirtualKey(ctx *pulumi.Context,
 	name string, id pulumi.IDInput, state *VirtualKeyState, opts ...pulumi.ResourceOption) (*VirtualKey, error) {
+	if state != nil {
+		stateCopy := *state
+		state = &stateCopy
+		if state.AwsSecretAccessKey != nil {
+			state.AwsSecretAccessKey = pulumi.ToSecret(state.AwsSecretAccessKey).(pulumi.StringPtrInput)
+		}
+		if state.Secret != nil {
+			state.Secret = pulumi.ToSecret(state.Secret).(pulumi.StringPtrInput)
+		}
+	}
+	secrets := pulumi.AdditionalSecretOutputs([]string{
+		"awsSecretAccessKey",
+		"secret",
+	})
+	opts = append(opts[:len(opts):len(opts)], secrets)
 	var resource VirtualKey
 	err := ctx.ReadResource("busbar:index/virtualKey:VirtualKey", name, id, state, &resource, opts...)
 	if err != nil {
 		return nil, err
 	}
+	resource.AwsSecretAccessKey = pulumi.ToSecret(resource.AwsSecretAccessKey).(pulumi.StringPtrOutput)
+	resource.Secret = pulumi.ToSecret(resource.Secret).(pulumi.StringPtrOutput)
 	return &resource, nil
 }
 

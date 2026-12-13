@@ -133,7 +133,7 @@ export class VirtualKey extends pulumi.CustomResource {
             const state = argsOrState as VirtualKeyState | undefined;
             resourceInputs["allowedPools"] = state?.allowedPools;
             resourceInputs["awsAccessKeyId"] = state?.awsAccessKeyId;
-            resourceInputs["awsSecretAccessKey"] = state?.awsSecretAccessKey;
+            resourceInputs["awsSecretAccessKey"] = state?.awsSecretAccessKey ? pulumi.secret(state.awsSecretAccessKey) : undefined;
             resourceInputs["budgetPeriod"] = state?.budgetPeriod;
             resourceInputs["createdAt"] = state?.createdAt;
             resourceInputs["enabled"] = state?.enabled;
@@ -141,7 +141,7 @@ export class VirtualKey extends pulumi.CustomResource {
             resourceInputs["maxBudgetCents"] = state?.maxBudgetCents;
             resourceInputs["name"] = state?.name;
             resourceInputs["rpmLimit"] = state?.rpmLimit;
-            resourceInputs["secret"] = state?.secret;
+            resourceInputs["secret"] = state?.secret ? pulumi.secret(state.secret) : undefined;
             resourceInputs["tpmLimit"] = state?.tpmLimit;
         } else {
             const args = argsOrState as VirtualKeyArgs | undefined;

@@ -551,7 +551,7 @@ class VirtualKey(pulumi.CustomResource):
 
         __props__.__dict__["allowed_pools"] = allowed_pools
         __props__.__dict__["aws_access_key_id"] = aws_access_key_id
-        __props__.__dict__["aws_secret_access_key"] = aws_secret_access_key
+        __props__.__dict__["aws_secret_access_key"] = None if aws_secret_access_key is None else pulumi.Output.secret(aws_secret_access_key)
         __props__.__dict__["budget_period"] = budget_period
         __props__.__dict__["created_at"] = created_at
         __props__.__dict__["enabled"] = enabled
@@ -559,7 +559,7 @@ class VirtualKey(pulumi.CustomResource):
         __props__.__dict__["max_budget_cents"] = max_budget_cents
         __props__.__dict__["name"] = name
         __props__.__dict__["rpm_limit"] = rpm_limit
-        __props__.__dict__["secret"] = secret
+        __props__.__dict__["secret"] = None if secret is None else pulumi.Output.secret(secret)
         __props__.__dict__["tpm_limit"] = tpm_limit
         return VirtualKey(resource_name, opts=opts, __props__=__props__)
 
