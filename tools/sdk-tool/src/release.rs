@@ -105,14 +105,26 @@ impl fmt::Display for Error {
             Error::Command {
                 args,
                 code: Some(code),
-                ..
+                stderr,
             } => {
-                write!(f, "command {args:?} exited with status {code}")
+                let detail = stderr.trim();
+                if detail.is_empty() {
+                    write!(f, "command {args:?} exited with status {code}")
+                } else {
+                    write!(f, "command {args:?} exited with status {code}: {detail}")
+                }
             }
             Error::Command {
-                args, code: None, ..
+                args,
+                code: None,
+                stderr,
             } => {
-                write!(f, "command {args:?} was terminated by a signal")
+                let detail = stderr.trim();
+                if detail.is_empty() {
+                    write!(f, "command {args:?} was terminated by a signal")
+                } else {
+                    write!(f, "command {args:?} was terminated by a signal: {detail}")
+                }
             }
         }
     }
@@ -361,6 +373,47 @@ fn replace_sdk_version(source: &str, declaration: &str) -> (String, usize) {
     (out, count)
 }
 
+fn stage_provider_assets(
+    destination: &Path,
+    names: &[String],
+    explicit_stage_dir: Option<&Path>,
+) -> Result<TempDir, Error> {
+    let explicit = explicit_stage_dir.map(Path::to_path_buf).or_else(|| {
+        std::env::var_os("BUSBAR_RELEASE_STAGE_DIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    });
+    if let Some(root) = explicit {
+        return populate_stage_dir(&root, destination, names)
+            .map_err(|(path, error)| failure(&path, error));
+    }
+    if let Some(parent) = destination.parent() {
+        if let Ok(staged) = populate_stage_dir(parent, destination, names) {
+            return Ok(staged);
+        }
+    }
+    let fallback = std::env::temp_dir();
+    populate_stage_dir(&fallback, destination, names).map_err(|(path, error)| failure(&path, error))
+}
+
+fn populate_stage_dir(
+    root: &Path,
+    destination: &Path,
+    names: &[String],
+) -> Result<TempDir, (PathBuf, std::io::Error)> {
+    let staged = TempDir::in_directory(root, ".busbar-release-assets-")
+        .map_err(|error| (root.to_path_buf(), error))?;
+    for name in names {
+        let path = destination.join(name);
+        let snapshot = staged.path().join(name);
+        // Archives publishes by swapping directories. Its rebuilds leave hard-linked inodes intact.
+        if fs::hard_link(&path, &snapshot).is_err() {
+            fs::copy(&path, &snapshot).map_err(|error| (path, error))?;
+        }
+    }
+    Ok(staged)
+}
+
 fn release_asset_names(version: &str) -> Vec<String> {
     TARGETS
         .iter()
@@ -499,6 +552,7 @@ fn release_assets(text: &str, repo: &str, tag: &str, rest: bool) -> Result<Relea
 pub struct Release<R: Runner> {
     pub root: PathBuf,
     pub runner: R,
+    stage_dir: Option<PathBuf>,
 }
 
 impl<R: Runner> Release<R> {
@@ -506,7 +560,13 @@ impl<R: Runner> Release<R> {
         Release {
             root: root.into(),
             runner,
+            stage_dir: None,
         }
+    }
+
+    pub fn with_stage_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.stage_dir = Some(dir.into());
+        self
     }
 
     fn command(&self, args: &[&str], env: &[(&str, &str)], quiet: bool) -> Cmd {
@@ -953,14 +1013,6 @@ impl<R: Runner> Release<R> {
         let github_repository = github_repository.map(validate_github_repo).transpose()?;
         let destination = absolute(destination)?;
         let names = release_asset_names(version);
-        let staged = destination
-            .parent()
-            .and_then(|parent| TempDir::in_directory(parent, ".busbar-release-assets-").ok())
-            .map(Ok)
-            .unwrap_or_else(|| {
-                TempDir::new("busbar-release-assets-")
-                    .map_err(|error| failure(&std::env::temp_dir(), error))
-            })?;
         for name in &names {
             let path = destination.join(name);
             if !path
@@ -969,12 +1021,8 @@ impl<R: Runner> Release<R> {
             {
                 return refuse(format!("missing release asset: {name}"));
             }
-            // Archives publishes by swapping directories. Its rebuilds leave these inodes intact.
-            let snapshot = staged.path().join(name);
-            if fs::hard_link(&path, &snapshot).is_err() {
-                fs::copy(&path, &snapshot).map_err(|error| failure(&path, error))?;
-            }
         }
+        let staged = stage_provider_assets(&destination, &names, self.stage_dir.as_deref())?;
         let mut expected = String::new();
         for name in &names[..names.len() - 1] {
             expected.push_str(&checksum_line(&staged.path().join(name))?);

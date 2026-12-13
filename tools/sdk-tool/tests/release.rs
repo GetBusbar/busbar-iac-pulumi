@@ -1490,22 +1490,11 @@ fn only_release_programs_run() {
 
 #[cfg(unix)]
 #[test]
-fn provider_publication_falls_back_to_temp_dir_on_readonly_parent() {
-    use std::os::unix::fs::PermissionsExt;
-
+fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
     let f = Fixture::new();
     let (directory, names) = f.provider_assets();
-    let parent = directory.parent().unwrap().to_path_buf();
-    let original_mode = fs::metadata(&parent).unwrap().permissions().mode();
-    struct RestoreMode(PathBuf, u32);
-    impl Drop for RestoreMode {
-        fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(self.1));
-        }
-    }
-    let _guard = RestoreMode(parent.clone(), original_mode);
-    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
-
+    let explicit_stage = temp();
+    let upload_cwds = RefCell::new(Vec::new());
     let mut release = Release::new(
         &f.root,
         mock(|cmd: &Cmd| {
@@ -1516,15 +1505,51 @@ fn provider_publication_falls_back_to_temp_dir_on_readonly_parent() {
                 return ok("source");
             }
             if cmd.starts_with(&["gh", "release", "view"]) {
-                return ok(&provider_metadata(&names, false, false));
+                return ok(&provider_metadata(&names[..0], true, false));
             }
-            if let Some(path) = &cmd.stdout_file {
-                let id: usize = cmd.args[4].rsplit('/').next().unwrap().parse().unwrap();
-                fs::copy(directory.join(&names[id - 100]), path).unwrap();
+            if cmd.starts_with(&["gh", "release", "upload"]) {
+                upload_cwds.borrow_mut().push(cmd.cwd.clone());
                 return ok("");
+            }
+            if cmd.starts_with(&["gh", "release", "edit"]) {
+                return ok("");
+            }
+            if cmd.starts_with(&["gh", "api"]) && cmd.args[4].ends_with("/releases/42") {
+                return ok(&provider_metadata(&names, true, true));
+            }
+            ok("source")
+        }),
+    )
+    .with_stage_dir(explicit_stage.path());
+    release.publish_provider("0.2.0", &directory).unwrap();
+    let cwds = upload_cwds.borrow();
+    assert_eq!(cwds.len(), names.len());
+    let expected_root = fs::canonicalize(explicit_stage.path()).unwrap();
+    assert!(cwds.iter().all(|cwd| {
+        let canonical = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.clone());
+        canonical.starts_with(&expected_root)
+    }));
+
+    // Quiet lookup failures other than "release not found" must include stderr in Display.
+    let mut failing = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+                return ok("https://github.com/GetBusbar/pulumi-busbar.git");
+            }
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok("source");
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return command_error(cmd, "HTTP 403: Resource not accessible by integration");
             }
             ok("source")
         }),
     );
-    release.publish_provider("0.2.0", &directory).unwrap();
+    let err = failing.publish_provider("0.2.0", &directory).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("HTTP 403: Resource not accessible"),
+        "quiet lookup error dropped stderr: {err}"
+    );
 }
