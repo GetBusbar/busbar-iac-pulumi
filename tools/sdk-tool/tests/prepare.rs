@@ -335,6 +335,26 @@ fn replace_in(path: &Path, old: &str, new: &str) {
 }
 
 #[test]
+fn go_prepare_rejects_nil_array_resources() {
+    let temporary = temp();
+    let directory = regenerate(&temporary, "sdk/go", &go_stock());
+    prepare_go(&directory).unwrap();
+    for (name, file) in [
+        ("Config", "config.go"),
+        ("Hook", "hook.go"),
+        ("VirtualKey", "virtualKey.go"),
+    ] {
+        let source = read(&directory.join("busbar").join(file));
+        assert!(
+            source.contains(&format!(
+                "\t\tresource := resources[index]\n\t\tif resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} array has nil resource at index %d\", index)\n\t\t}}\n\t\treturn resource, nil"
+            )),
+            "missing nil resource guard in {name}.Index"
+        );
+    }
+}
+
+#[test]
 fn go_secret_accessor_change_fails() {
     let temporary = temp();
     let directory = copy(&temporary, "sdk/go");

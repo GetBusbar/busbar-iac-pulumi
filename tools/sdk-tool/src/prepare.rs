@@ -103,7 +103,7 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             source = go(
                 &source,
                 &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].([]*{name})[vs[1].(int)]"),
-                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, index := vs[0].([]*{name}), vs[1].(int)\n\t\tif index < 0 || index >= len(resources) {{\n\t\t\treturn nil, fmt.Errorf(\"{name} index %d out of bounds for length %d\", index, len(resources))\n\t\t}}\n\t\treturn resources[index], nil"),
+                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, index := vs[0].([]*{name}), vs[1].(int)\n\t\tif index < 0 || index >= len(resources) {{\n\t\t\treturn nil, fmt.Errorf(\"{name} index %d out of bounds for length %d\", index, len(resources))\n\t\t}}\n\t\tresource := resources[index]\n\t\tif resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} array has nil resource at index %d\", index)\n\t\t}}\n\t\treturn resource, nil"),
             )?;
             source = go(
                 &source,

@@ -109,14 +109,17 @@ func TestResourceCollectionOutputErrors(t *testing.T) {
 	}{
 		{"Config negative index", busbar.ConfigArray{}.ToConfigArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
 		{"Config upper bound", busbar.ConfigArray{}.ToConfigArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"Config nil array element", busbar.ConfigArray{nil}.ToConfigArrayOutput().Index(pulumi.Int(0)), "Config array has nil resource at index 0"},
 		{"Config missing key", busbar.ConfigMap{}.ToConfigMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
 		{"Config nil entry", busbar.ConfigMap{"empty": nil}.ToConfigMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
 		{"Hook negative index", busbar.HookArray{}.ToHookArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
 		{"Hook upper bound", busbar.HookArray{}.ToHookArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"Hook nil array element", busbar.HookArray{nil}.ToHookArrayOutput().Index(pulumi.Int(0)), "Hook array has nil resource at index 0"},
 		{"Hook missing key", busbar.HookMap{}.ToHookMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
 		{"Hook nil entry", busbar.HookMap{"empty": nil}.ToHookMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
 		{"VirtualKey negative index", busbar.VirtualKeyArray{}.ToVirtualKeyArrayOutput().Index(pulumi.Int(-1)), "index -1 out of bounds"},
 		{"VirtualKey upper bound", busbar.VirtualKeyArray{}.ToVirtualKeyArrayOutput().Index(pulumi.Int(0)), "index 0 out of bounds"},
+		{"VirtualKey nil array element", busbar.VirtualKeyArray{nil}.ToVirtualKeyArrayOutput().Index(pulumi.Int(0)), "VirtualKey array has nil resource at index 0"},
 		{"VirtualKey missing key", busbar.VirtualKeyMap{}.ToVirtualKeyMapOutput().MapIndex(pulumi.String("missing")), `no resource for key "missing"`},
 		{"VirtualKey nil entry", busbar.VirtualKeyMap{"empty": nil}.ToVirtualKeyMapOutput().MapIndex(pulumi.String("empty")), `no resource for key "empty"`},
 	} {

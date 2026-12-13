@@ -11,6 +11,7 @@ use sdk_tool::release::{
 use sdk_tool::sha256;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -458,10 +459,10 @@ fn provider_metadata(names: &[String], draft: bool, rest: bool) -> String {
         .map(|(index, name)| {
             let id = index + 100;
             if rest {
-                format!(r#"{{"name":"{name}","id":{id}}}"#)
+                format!(r#"{{"name":"{name}","id":{id},"state":"uploaded"}}"#)
             } else {
                 format!(
-                    r#"{{"name":"{name}","apiUrl":"https://api.github.com/repos/GetBusbar/pulumi-busbar/releases/assets/{id}"}}"#
+                    r#"{{"name":"{name}","apiUrl":"https://api.github.com/repos/GetBusbar/pulumi-busbar/releases/assets/{id}","state":"uploaded"}}"#
                 )
             }
         })
@@ -508,14 +509,16 @@ fn provider_publication_verifies_tag_and_keeps_failed_uploads_in_draft() {
                     assert!(cmd.args.iter().any(|arg| arg == "--verify-tag"));
                     assert!(cmd.args.iter().any(|arg| arg == "--draft"));
                     created.set(true);
-                    fs::write(directory.join(&names[0]), "changed after staging").unwrap();
+                    let replacement = f.root.join("rebuilt-archive");
+                    fs::write(&replacement, "changed after staging").unwrap();
+                    fs::rename(replacement, directory.join(&names[0])).unwrap();
                     return ok("");
                 }
                 if cmd.starts_with(&["gh", "release", "upload"]) {
                     let mut uploaded = uploaded.borrow_mut();
                     let name = &names[uploaded.len()];
                     assert_eq!(cmd.last(), name);
-                    assert_ne!(cmd.cwd, directory);
+                    assert_eq!(cmd.cwd.parent(), directory.parent());
                     assert_eq!(
                         fs::read(cmd.cwd.join(name)).unwrap(),
                         if uploaded.is_empty() {
@@ -623,6 +626,156 @@ fn provider_publication_reuses_identical_assets() {
     release.publish_provider("0.2.0", &directory).unwrap();
     assert_eq!(downloads.borrow().len(), 7);
     assert!(downloads.borrow().iter().all(|path| !path.exists()));
+}
+
+#[test]
+fn provider_publication_uses_explicit_github_repo_from_gitlab_checkout() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+                return ok("https://github.com/GetBusbar/busbar-iac-pulumi.git");
+            }
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok("source");
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                assert_eq!(cmd.after("--repo"), Some("github.com/Other/provider"));
+                return ok(&provider_metadata(&names, false, false)
+                    .replace("GetBusbar/pulumi-busbar", "Other/provider"));
+            }
+            assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com"]));
+            let endpoint = &cmd.args[4];
+            if let Some(path) = &cmd.stdout_file {
+                let id: usize = endpoint
+                    .strip_prefix("repos/Other/provider/releases/assets/")
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                fs::copy(directory.join(&names[id - 100]), path).unwrap();
+                return ok("");
+            }
+            assert_eq!(endpoint, "repos/Other/provider/git/ref/tags/v0.2.0");
+            assert_eq!(cmd.after("--jq"), Some(".object.sha"));
+            ok("source")
+        }),
+    );
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        "origin must point to a GitHub repository",
+    );
+    let args = [
+        "publish-provider",
+        "0.2.0",
+        "--destination",
+        directory.to_str().unwrap(),
+        "--github-repo",
+    ];
+    for (repository, expected) in [
+        ("https://github.com/Other/provider", 1),
+        ("Other/provider", 0),
+    ] {
+        let mut err = Vec::new();
+        let arguments = [args.as_slice(), &[repository]].concat();
+        assert_eq!(
+            cli(&arguments, &mut release, &mut Vec::new(), &mut err),
+            expected,
+            "{}",
+            String::from_utf8_lossy(&err)
+        );
+        if expected != 0 {
+            assert!(String::from_utf8_lossy(&err).contains("must be OWNER/REPO"));
+        }
+    }
+}
+
+#[test]
+fn provider_publication_retries_starter_assets_only_on_drafts() {
+    for (draft, state, completed_state) in [
+        (true, "starter", "uploaded"),
+        (true, "starter", "starter"),
+        (false, "starter", "uploaded"),
+        (true, "unknown", "uploaded"),
+    ] {
+        let f = Fixture::new();
+        let (directory, names) = f.provider_assets();
+        let checked = Cell::new(0);
+        let deleted = Cell::new(false);
+        let replaced = Cell::new(false);
+        let published = Cell::new(false);
+        let incomplete = &names[1];
+        let mut release = Release::new(
+            &f.root,
+            mock(|cmd: &Cmd| {
+                if let Some(answer) = tagged(cmd) {
+                    return answer;
+                }
+                if cmd.starts_with(&["gh", "release", "view"]) {
+                    return ok(&provider_metadata(&names, draft, false).replace(
+                        r#"/assets/101","state":"uploaded""#,
+                        &format!(r#"/assets/101","state":"{state}""#),
+                    ));
+                }
+                assert!(
+                    draft && state == "starter",
+                    "unexpected call: {:?}",
+                    cmd.args
+                );
+                if let Some(path) = &cmd.stdout_file {
+                    assert!(!deleted.get());
+                    assert_ne!(path.file_name().unwrap(), OsStr::new(incomplete));
+                    checked.set(checked.get() + 1);
+                    fs::copy(directory.join(path.file_name().unwrap()), path).unwrap();
+                    return ok("");
+                }
+                if cmd.after("-X") == Some("DELETE") {
+                    assert_eq!(checked.get(), names.len() - 1);
+                    assert_eq!(
+                        cmd.last(),
+                        "repos/GetBusbar/pulumi-busbar/releases/assets/101"
+                    );
+                    assert!(!deleted.replace(true));
+                    return ok("");
+                }
+                if cmd.starts_with(&["gh", "release", "upload"]) {
+                    assert!(deleted.get());
+                    assert_eq!(cmd.last(), incomplete);
+                    assert_eq!(cmd.after("--repo"), Some(GH_REPO));
+                    assert!(!replaced.replace(true));
+                    return ok("");
+                }
+                assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com", RELEASE_API]));
+                assert!(replaced.get());
+                if cmd.after("--method") == Some("PATCH") {
+                    assert_eq!(completed_state, "uploaded");
+                    published.set(true);
+                    return ok("");
+                }
+                ok(&provider_metadata(&names, true, true).replace(
+                    r#""id":101,"state":"uploaded""#,
+                    &format!(r#""id":200,"state":"{completed_state}""#),
+                ))
+            }),
+        );
+        let result = release.publish_provider("0.2.0", &directory);
+        if draft && state == "starter" && completed_state == "uploaded" {
+            result.unwrap();
+            assert!(published.get());
+        } else {
+            let reported_state = if draft && state == "starter" {
+                completed_state
+            } else {
+                state
+            };
+            refused(
+                result,
+                &format!("{incomplete} has incomplete state {reported_state:?}"),
+            );
+            assert!(!published.get());
+        }
+    }
 }
 
 #[test]
