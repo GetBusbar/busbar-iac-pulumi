@@ -126,10 +126,6 @@ fn go_stock() -> Edits {
             ][..],
         ),
     ] {
-        let mut edits = vec![copy_opts.clone()];
-        if name != "VirtualKey" {
-            edits.push(copy_args.clone());
-        }
         let mut wrap_fields = String::new();
         let mut wrap_outputs = String::new();
         let mut secret_names = String::new();
@@ -142,22 +138,28 @@ fn go_stock() -> Edits {
             ));
             secret_names.push_str(&format!("\t\t\"{key}\",\n"));
         }
-        edits.push(edit(
-            &format!(
-                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n"
+        let mut edits = vec![
+            edit(
+                &format!(
+                    "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n"
+                ),
+                &format!(
+                    "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
+                ),
             ),
-            &format!(
-                "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
+            edit(
+                &format!(
+                    "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{wrap_outputs}\treturn &resource, nil\n"
+                ),
+                &format!(
+                    "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &resource, nil\n"
+                ),
             ),
-        ));
-        edits.push(edit(
-            &format!(
-                "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{wrap_outputs}\treturn &resource, nil\n"
-            ),
-            &format!(
-                "\terr := ctx.ReadResource(\"busbar:index/{module}:{name}\", name, id, state, &resource, opts...)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &resource, nil\n"
-            ),
-        ));
+            copy_opts.clone(),
+        ];
+        if name != "VirtualKey" {
+            edits.push(copy_args.clone());
+        }
         edits.push(edit(
             &format!("{name}Array{{resource}} // resource is returned by New{name}."),
             &format!("{name}Array{{ {name}Args{{...}} }}"),
