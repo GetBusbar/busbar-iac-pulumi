@@ -9,7 +9,7 @@ const USAGE: &str = "usage: sdk-tool <command>
   prepare-go DIR                      post-process the generated Go SDK
   prepare-nodejs DIR                  post-process the generated Node.js SDK
   prepare-python DIR                  post-process the generated Python SDK
-  release ACTION VERSION [--destination DIR]
+  release ACTION VERSION [--destination DIR] [--github-repo OWNER/REPO]
                                       validate | prepare | archives | publish-sdk | publish-provider";
 
 fn prepare_sdk(command: &str, args: &[OsString], step: fn(&Path) -> Result<(), String>) -> u8 {

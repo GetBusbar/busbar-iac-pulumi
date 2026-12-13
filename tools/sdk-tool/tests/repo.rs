@@ -75,6 +75,7 @@ fn ci_runs_every_check_and_fails_fast() {
     for directory in ["provider", "sdk", "bin"] {
         std::fs::create_dir(fixture.join(directory)).unwrap();
     }
+    std::fs::create_dir(fixture.join("provider/shim")).unwrap();
     std::fs::create_dir(fixture.join("sdk/nodejs")).unwrap();
     write(
         &fixture.join("sdk/nodejs/package.json"),
@@ -82,7 +83,7 @@ fn ci_runs_every_check_and_fails_fast() {
     );
     let stub = r#"#!/bin/sh
 name=${PWD##*/}
-case "$name" in sdk|provider|nodejs) ;; *) name=repo ;; esac
+case "$name" in sdk|provider|shim|nodejs) ;; *) name=repo ;; esac
 printf '%s:%s\n' "$name" "$*" >> "$LOG"
 count=$(wc -l < "$LOG" | tr -d ' ')
 [ "$count" != "$FAIL_AT" ] || exit 19
@@ -99,10 +100,18 @@ count=$(wc -l < "$LOG" | tr -d ' ')
     );
     let mut commands = COMMANDS.to_vec();
     commands.splice(
-        6..6,
+        commands.len() - 1..commands.len() - 1,
         [
             "nodejs:install --include=dev --no-audit --no-fund --no-package-lock",
             "nodejs:test",
+        ],
+    );
+    commands.splice(
+        3..3,
+        [
+            "shim:build ./...",
+            "shim:vet ./...",
+            "shim:test -timeout 20m ./...",
         ],
     );
     for failure in 0..=commands.len() {

@@ -503,7 +503,11 @@ func (o HookArrayOutput) Index(i pulumi.IntInput) HookOutput {
 		if index < 0 || index >= len(resources) {
 			return nil, fmt.Errorf("Hook index %d out of bounds for length %d", index, len(resources))
 		}
-		return resources[index], nil
+		resource := resources[index]
+		if resource == nil {
+			return nil, fmt.Errorf("Hook array has nil resource at index %d", index)
+		}
+		return resource, nil
 	}).(HookOutput)
 }
 

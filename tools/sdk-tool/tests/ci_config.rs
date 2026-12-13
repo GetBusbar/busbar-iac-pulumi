@@ -5,6 +5,7 @@
 mod common;
 
 use common::*;
+use std::process::Command;
 
 fn ci() -> String {
     read(&root().join(".gitlab-ci.yml"))
@@ -148,9 +149,33 @@ fn ci_runs_only_when_expected() {
         })
         .expect("missing release tag guard");
     assert!(rules.contains(&format!("{pattern}/'\n      when: never")));
-    assert!(pattern.starts_with("^v(0|1)\\."));
-    assert!(pattern.ends_with(")$"));
-    assert_eq!(pattern.matches(&u64::MAX.to_string()).count(), 2);
+    for (tag, accepted) in [
+        ("v0.0.0", true),
+        ("v1.0.10", true),
+        ("v1.9999999999999999999.1", true),
+        ("v1.18446744073709551615.0", true),
+        ("v0.0.18446744073709551615", true),
+        ("v1.18446744073709551616.0", false),
+        ("v1.0.18446744073709551616", false),
+        ("v1.99999999999999999999.1", false),
+        ("v1.1.99999999999999999999", false),
+        ("v2.0.0", false),
+        ("v1-checkpoint", false),
+        ("v1.01.0", false),
+        ("v1.0.01", false),
+        ("v1x0x0", false),
+        ("v1.0.0-rc", false),
+        ("archive/v1.0.0", false),
+    ] {
+        let status = Command::new("awk")
+            .arg("BEGIN { exit (ENVIRON[\"TAG\"] ~ ENVIRON[\"PATTERN\"] ? 0 : 1) }")
+            .env("LC_ALL", "C")
+            .env("TAG", tag)
+            .env("PATTERN", pattern)
+            .status()
+            .expect("evaluate workflow tag pattern with awk");
+        assert_eq!(status.code(), Some(i32::from(!accepted)), "tag {tag}");
+    }
     assert!(
         rules.contains(
             r#"- if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH !~ /^(dev|qa|main|train\/.+)$/'

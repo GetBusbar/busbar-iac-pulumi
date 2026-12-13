@@ -374,8 +374,17 @@ fn github_repo(url: &str) -> Result<&str, Error> {
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("ssh://git@github.com/"))
         .or_else(|| url.strip_prefix("git@github.com:"))
-        .ok_or_else(|| Error::Refusal("origin must point to a GitHub repository".to_string()))?;
+        .ok_or_else(|| {
+            Error::Refusal(
+                "origin must point to a GitHub repository or supply --github-repo OWNER/REPO"
+                    .to_string(),
+            )
+        })?;
     let repository = repository.strip_suffix(".git").unwrap_or(repository);
+    validate_github_repo(repository)
+}
+
+fn validate_github_repo(repository: &str) -> Result<&str, Error> {
     let valid = |part: &str| {
         !matches!(part, "" | "." | "..")
             && part
@@ -386,7 +395,7 @@ fn github_repo(url: &str) -> Result<&str, Error> {
         .split_once('/')
         .is_some_and(|(owner, name)| valid(owner) && valid(name))
     {
-        return refuse("origin must identify a GitHub owner and repository");
+        return refuse("GitHub publishing destination must be OWNER/REPO");
     }
     Ok(repository)
 }
@@ -401,7 +410,29 @@ fn numeric_id(value: &Value) -> Option<u64> {
 struct ReleaseAssets {
     id: u64,
     draft: bool,
-    assets: BTreeMap<String, u64>,
+    assets: BTreeMap<String, ReleaseAsset>,
+}
+
+struct ReleaseAsset {
+    id: u64,
+    state: String,
+}
+
+impl ReleaseAssets {
+    fn check_asset_states(&self, allow_starter: bool) -> Result<(), Error> {
+        for (name, asset) in &self.assets {
+            match asset.state.as_str() {
+                "uploaded" => {}
+                "starter" if allow_starter && self.draft => {}
+                state => {
+                    return refuse(format!(
+                        "release asset {name} has incomplete state {state:?}"
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn release_assets(text: &str, repo: &str, tag: &str, rest: bool) -> Result<ReleaseAssets, Error> {
@@ -450,7 +481,15 @@ fn release_assets(text: &str, repo: &str, tag: &str, rest: bool) -> Result<Relea
                 .filter(|id| *id != 0)
         }
         .ok_or_else(|| invalid("missing asset ID"))?;
-        if assets.insert(name.to_string(), asset_id).is_some() {
+        let state = asset
+            .get("state")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(&format!("asset {name} has missing or invalid state")))?;
+        let asset = ReleaseAsset {
+            id: asset_id,
+            state: state.to_string(),
+        };
+        if assets.insert(name.to_string(), asset).is_some() {
             return Err(invalid("duplicate asset name"));
         }
     }
@@ -900,17 +939,38 @@ impl<R: Runner> Release<R> {
 
     /// Upload verified provider archives to the GitHub release and publish it.
     pub fn publish_provider(&mut self, version: &str, destination: &Path) -> Result<(), Error> {
+        self.publish_provider_to(version, destination, None)
+    }
+
+    /// Publish to an explicit GitHub owner/repo, or resolve the GitHub origin.
+    pub fn publish_provider_to(
+        &mut self,
+        version: &str,
+        destination: &Path,
+        github_repository: Option<&str>,
+    ) -> Result<(), Error> {
         validate_version(version)?;
+        let github_repository = github_repository.map(validate_github_repo).transpose()?;
         let destination = absolute(destination)?;
         let names = release_asset_names(version);
-        let staged = TempDir::new("busbar-release-assets-")
-            .map_err(|error| Error::Failure(error.to_string()))?;
+        let parent = destination.parent().ok_or_else(|| {
+            Error::Refusal("release destination must have a parent directory".to_string())
+        })?;
+        let staged = TempDir::in_directory(parent, ".busbar-release-assets-")
+            .map_err(|error| failure(parent, error))?;
         for name in &names {
             let path = destination.join(name);
-            if !path.is_file() {
+            if !path
+                .symlink_metadata()
+                .is_ok_and(|metadata| metadata.is_file())
+            {
                 return refuse(format!("missing release asset: {name}"));
             }
-            fs::copy(&path, staged.path().join(name)).map_err(|error| failure(&path, error))?;
+            // Archives publishes by swapping directories. Its rebuilds leave these inodes intact.
+            let snapshot = staged.path().join(name);
+            if fs::hard_link(&path, &snapshot).is_err() {
+                fs::copy(&path, &snapshot).map_err(|error| failure(&path, error))?;
+            }
         }
         let mut expected = String::new();
         for name in &names[..names.len() - 1] {
@@ -922,8 +982,13 @@ impl<R: Runner> Release<R> {
 
         let tag = format!("v{version}");
         self.require_release_head(version)?;
-        let remote = self.origin_url(false)?;
-        let repo = github_repo(&remote)?;
+        let origin;
+        let repo = if let Some(repo) = github_repository {
+            repo
+        } else {
+            origin = self.origin_url(false)?;
+            github_repo(&origin)?
+        };
         let reference = format!("refs/tags/{tag}");
         let local = self.run(&["git", "rev-parse", &reference])?;
         let ref_endpoint = format!("repos/{repo}/git/ref/tags/{tag}");
@@ -976,6 +1041,7 @@ impl<R: Runner> Release<R> {
             }
             Err(error) => return Err(error),
         };
+        metadata.check_asset_states(true)?;
         let expected_names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
         let unexpected: Vec<&str> = metadata
             .assets
@@ -992,11 +1058,14 @@ impl<R: Runner> Release<R> {
 
         // gh api uses explicit REST paths and --hostname in place of --repo.
         // Preflight every existing asset before changing the release.
-        for (name, id) in &metadata.assets {
+        for (name, asset) in &metadata.assets {
+            if asset.state == "starter" {
+                continue;
+            }
             let download = TempDir::new("busbar-release-download-")
                 .map_err(|error| Error::Failure(error.to_string()))?;
             let path = download.path().join(name);
-            let endpoint = format!("repos/{repo}/releases/assets/{id}");
+            let endpoint = format!("repos/{repo}/releases/assets/{}", asset.id);
             let mut command = self.command(
                 &[
                     "gh",
@@ -1017,15 +1086,28 @@ impl<R: Runner> Release<R> {
             }
         }
         for name in &names {
-            if !metadata.assets.contains_key(name) {
-                let mut command = self.command(
-                    &["gh", "release", "upload", &tag, "--repo", &gh_repo, name],
-                    &[],
-                    false,
-                );
-                command.cwd = staged.path().to_path_buf();
-                self.runner.run(&command)?;
+            if let Some(asset) = metadata.assets.get(name) {
+                if asset.state == "uploaded" {
+                    continue;
+                }
+                let endpoint = format!("repos/{repo}/releases/assets/{}", asset.id);
+                self.run(&[
+                    "gh",
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "-X",
+                    "DELETE",
+                    &endpoint,
+                ])?;
             }
+            let mut command = self.command(
+                &["gh", "release", "upload", &tag, "--repo", &gh_repo, name],
+                &[],
+                false,
+            );
+            command.cwd = staged.path().to_path_buf();
+            self.runner.run(&command)?;
         }
         if metadata.draft {
             let endpoint = format!("repos/{repo}/releases/{}", metadata.id);
@@ -1035,6 +1117,7 @@ impl<R: Runner> Release<R> {
                 &tag,
                 true,
             )?;
+            final_metadata.check_asset_states(false)?;
             let final_names: BTreeSet<&str> =
                 final_metadata.assets.keys().map(String::as_str).collect();
             if final_metadata.id != metadata.id
@@ -1043,7 +1126,14 @@ impl<R: Runner> Release<R> {
                 || metadata
                     .assets
                     .iter()
-                    .any(|(name, id)| final_metadata.assets.get(name) != Some(id))
+                    .filter(|(_, asset)| asset.state == "uploaded")
+                    .any(|(name, asset)| {
+                        final_metadata
+                            .assets
+                            .get(name)
+                            .map(|final_asset| final_asset.id)
+                            != Some(asset.id)
+                    })
             {
                 return refuse(format!("release {tag} draft or asset inventory changed"));
             }
@@ -1064,9 +1154,9 @@ impl<R: Runner> Release<R> {
 }
 
 const USAGE: &str =
-    "usage: release {validate,prepare,archives,publish-sdk,publish-provider} VERSION [--destination DIR]";
+    "usage: release {validate,prepare,archives,publish-sdk,publish-provider} VERSION [--destination DIR] [--github-repo OWNER/REPO]";
 
-/// `release ACTION VERSION [--destination DIR]`, returning the process exit code.
+/// Run the release CLI and return its process exit code.
 pub fn cli<R: Runner>(
     args: &[impl AsRef<OsStr>],
     release: &mut Release<R>,
@@ -1075,6 +1165,7 @@ pub fn cli<R: Runner>(
 ) -> i32 {
     let mut positional: Vec<&str> = Vec::new();
     let mut destination = PathBuf::from("dist/provider");
+    let mut github_repository = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_ref();
@@ -1092,7 +1183,27 @@ pub fn cli<R: Runner>(
             index += 2;
             continue;
         }
-        if let Some(bytes) = arg.as_encoded_bytes().strip_prefix(b"--destination=") {
+        if arg == "--github-repo" {
+            let Some(value) = args
+                .get(index + 1)
+                .and_then(|value| value.as_ref().to_str())
+            else {
+                let _ = writeln!(
+                    err,
+                    "{USAGE}\nrelease: error: --github-repo requires OWNER/REPO"
+                );
+                return 2;
+            };
+            github_repository = Some(value);
+            index += 2;
+            continue;
+        }
+        if let Some(value) = arg
+            .to_str()
+            .and_then(|value| value.strip_prefix("--github-repo="))
+        {
+            github_repository = Some(value);
+        } else if let Some(bytes) = arg.as_encoded_bytes().strip_prefix(b"--destination=") {
             // The ASCII prefix ends at an encoded character boundary.
             destination = PathBuf::from(unsafe { OsStr::from_encoded_bytes_unchecked(bytes) });
         } else if let Some(text) = arg.to_str() {
@@ -1127,6 +1238,13 @@ pub fn cli<R: Runner>(
             return 2;
         }
     };
+    if github_repository.is_some() && action != "publish-provider" {
+        let _ = writeln!(
+            err,
+            "{USAGE}\nrelease: error: --github-repo requires publish-provider"
+        );
+        return 2;
+    }
     if let Err(error) = validate_version(version) {
         let _ = writeln!(
             err,
@@ -1140,7 +1258,7 @@ pub fn cli<R: Runner>(
         "publish-sdk" => release.publish_sdk(version).map(|commit| {
             let _ = writeln!(out, "sdk/v{version}: {commit}");
         }),
-        "publish-provider" => release.publish_provider(version, &destination),
+        "publish-provider" => release.publish_provider_to(version, &destination, github_repository),
         _ => Ok(()),
     };
     match result {

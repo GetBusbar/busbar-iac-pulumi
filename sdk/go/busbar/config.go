@@ -314,7 +314,11 @@ func (o ConfigArrayOutput) Index(i pulumi.IntInput) ConfigOutput {
 		if index < 0 || index >= len(resources) {
 			return nil, fmt.Errorf("Config index %d out of bounds for length %d", index, len(resources))
 		}
-		return resources[index], nil
+		resource := resources[index]
+		if resource == nil {
+			return nil, fmt.Errorf("Config array has nil resource at index %d", index)
+		}
+		return resource, nil
 	}).(ConfigOutput)
 }
 

@@ -444,7 +444,11 @@ func (o VirtualKeyArrayOutput) Index(i pulumi.IntInput) VirtualKeyOutput {
 		if index < 0 || index >= len(resources) {
 			return nil, fmt.Errorf("VirtualKey index %d out of bounds for length %d", index, len(resources))
 		}
-		return resources[index], nil
+		resource := resources[index]
+		if resource == nil {
+			return nil, fmt.Errorf("VirtualKey array has nil resource at index %d", index)
+		}
+		return resource, nil
 	}).(VirtualKeyOutput)
 }
 
