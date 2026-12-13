@@ -16,17 +16,20 @@ pub fn required_version(go_mod: &Path) -> Result<String, String> {
 }
 
 fn find_pin(text: &str) -> Option<String> {
-    let mut start = 0;
-    while let Some(index) = text[start..].find(PIN) {
-        let after = &text[start + index + PIN.len()..];
-        let rest = after.trim_start();
-        if rest.len() < after.len() && rest.starts_with('v') {
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            if end > 1 {
-                return Some(rest[..end].to_string());
+    for raw_line in text.lines() {
+        let line = raw_line.split("//").next().unwrap_or("");
+        let mut start = 0;
+        while let Some(index) = line[start..].find(PIN) {
+            let after = &line[start + index + PIN.len()..];
+            let rest = after.trim_start();
+            if rest.len() < after.len() && rest.starts_with('v') {
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                if end > 1 {
+                    return Some(rest[..end].to_string());
+                }
             }
+            start += index + PIN.len();
         }
-        start += index + PIN.len();
     }
     None
 }
@@ -73,7 +76,10 @@ pub fn cli(args: &[String], root: &Path, out: &mut dyn Write, err: &mut dyn Writ
         }
     };
     if args.len() == 1 && args[0] == "--required-version" {
-        let _ = writeln!(out, "{}", expected.strip_prefix('v').unwrap_or(&expected));
+        if let Err(error) = writeln!(out, "{}", expected.strip_prefix('v').unwrap_or(&expected)) {
+            let _ = writeln!(err, "check-pulumi: {error}");
+            return 1;
+        }
         return 0;
     }
     match check_version(&expected, pulumi_version(None)) {

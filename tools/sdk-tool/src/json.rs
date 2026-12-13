@@ -227,17 +227,41 @@ impl Parser<'_> {
                     let escape = self
                         .peek()
                         .ok_or_else(|| self.error("unterminated string"))?;
-                    self.pos += 1;
                     match escape {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'b' => out.push('\u{8}'),
-                        b'f' => out.push('\u{c}'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
+                        b'"' => {
+                            self.pos += 1;
+                            out.push('"');
+                        }
+                        b'\\' => {
+                            self.pos += 1;
+                            out.push('\\');
+                        }
+                        b'/' => {
+                            self.pos += 1;
+                            out.push('/');
+                        }
+                        b'b' => {
+                            self.pos += 1;
+                            out.push('\u{8}');
+                        }
+                        b'f' => {
+                            self.pos += 1;
+                            out.push('\u{c}');
+                        }
+                        b'n' => {
+                            self.pos += 1;
+                            out.push('\n');
+                        }
+                        b'r' => {
+                            self.pos += 1;
+                            out.push('\r');
+                        }
+                        b't' => {
+                            self.pos += 1;
+                            out.push('\t');
+                        }
                         b'u' => {
+                            self.pos += 1;
                             let first = self.hex4()?;
                             let code = if (0xd800..0xdc00).contains(&first)
                                 && self.bytes[self.pos..].starts_with(b"\\u")

@@ -50,7 +50,8 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         "config.Try(ctx, \"busbar:token\")",
         "config.TrySecret(ctx, \"busbar:token\")",
     )?;
-    // Only GetToken's own `return value` becomes a secret.
+    // Only GetToken's own `return value` becomes a secret; check the already-rewritten form
+    // first so running prepare_go twice stays idempotent instead of matching inside the replacement.
     let start = source
         .find("func GetToken(")
         .ok_or_else(|| "generated Go SDK no longer defines GetToken".to_string())?;
@@ -58,11 +59,16 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         .find("\n}\n")
         .map(|offset| start + offset)
         .ok_or_else(|| "generated Go SDK GetToken has no closing brace".to_string())?;
-    let body = go(
-        &source[start..end],
-        "return value",
-        "return pulumi.ToSecret(value).(pulumi.StringOutput)",
-    )?;
+    let body = if source[start..end].contains("return pulumi.ToSecret(value).(pulumi.StringOutput)")
+    {
+        source[start..end].to_string()
+    } else {
+        go(
+            &source[start..end],
+            "return value",
+            "return pulumi.ToSecret(value).(pulumi.StringOutput)",
+        )?
+    };
     source = format!("{}{}{}", &source[..start], body, &source[end..]);
     write(&path, &source)?;
     for (name, filename) in [
@@ -146,7 +152,7 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
             Value::str("npm run build && node --test tests/virtualKey.test.js"),
         )
         .map_err(context)?;
-    write(&path, &(json::to_string_indent(&package, 4) + "\n"))?;
+    let package_out = json::to_string_indent(&package, 4) + "\n";
 
     let config_path = directory.join("config/vars.ts");
     let mut config = read(&config_path)?;
@@ -167,7 +173,6 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
         "return __config.get(\"token\") ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
         "const value = __config.getSecret(\"token\");\n        if (value !== undefined) { return value; }\n        const env = utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n        return env === undefined ? undefined : pulumi.secret(env);",
     )?;
-    write(&config_path, &config)?;
 
     // The explicit provider must keep its environment token secret, like the Go
     // and Python constructors do.
@@ -177,6 +182,9 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
         "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
         "const token = args?.token || utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token ? pulumi.secret(token) : undefined;",
     )?;
+
+    write(&path, &package_out)?;
+    write(&config_path, &config)?;
     write(&provider_path, &provider)
 }
 
@@ -300,7 +308,6 @@ pub fn prepare_python(directory: &Path) -> Result<(), String> {
             &format!("{name}: Optional[pulumi.Output[str]]"),
         )?;
     }
-    write(&stub_path, &stub)?;
     for name in ["token", "client_key_pem"] {
         source = python(
             &source,
@@ -318,7 +325,8 @@ pub fn prepare_python(directory: &Path) -> Result<(), String> {
         "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
         "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
     )?;
-    write(&runtime_path, &source)?;
     let readme = read(&directory.join("pulumi_busbar/README.md"))?;
+    write(&stub_path, &stub)?;
+    write(&runtime_path, &source)?;
     write(&directory.join("README.md"), &readme)
 }

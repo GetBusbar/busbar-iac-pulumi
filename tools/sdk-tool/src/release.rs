@@ -204,6 +204,7 @@ pub fn validate_version(version: &str) -> Result<(), Error> {
         !part.is_empty()
             && part.bytes().all(|byte| byte.is_ascii_digit())
             && (part == "0" || !part.starts_with('0'))
+            && part.parse::<u64>().is_ok()
     };
     let parts: Vec<&str> = version.split('.').collect();
     if parts.len() == 3
@@ -230,9 +231,11 @@ pub fn checksum_line(path: &Path) -> Result<String, Error> {
     let mut hasher = Sha256::new();
     let mut chunk = vec![0u8; ASSET_CHUNK_SIZE];
     loop {
-        let count = file
-            .read(&mut chunk)
-            .map_err(|error| failure(path, error))?;
+        let count = match file.read(&mut chunk) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(failure(path, error)),
+        };
         if count == 0 {
             break;
         }
@@ -245,9 +248,43 @@ pub fn checksum_line(path: &Path) -> Result<String, Error> {
 }
 
 pub fn same_asset(local: &Path, downloaded: &Path) -> Result<bool, Error> {
-    let left = fs::read(local).map_err(|error| failure(local, error))?;
-    let right = fs::read(downloaded).map_err(|error| failure(downloaded, error))?;
-    Ok(left == right)
+    let mut left_file = File::open(local).map_err(|error| failure(local, error))?;
+    let mut right_file = File::open(downloaded).map_err(|error| failure(downloaded, error))?;
+    if left_file
+        .metadata()
+        .map_err(|error| failure(local, error))?
+        .len()
+        != right_file
+            .metadata()
+            .map_err(|error| failure(downloaded, error))?
+            .len()
+    {
+        return Ok(false);
+    }
+    let mut left_buf = vec![0u8; ASSET_CHUNK_SIZE];
+    let mut right_buf = vec![0u8; ASSET_CHUNK_SIZE];
+    let read_full = |file: &mut File, path: &Path, buf: &mut [u8]| -> Result<usize, Error> {
+        let mut filled = 0;
+        while filled < buf.len() {
+            match file.read(&mut buf[filled..]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(failure(path, error)),
+            }
+        }
+        Ok(filled)
+    };
+    loop {
+        let left_n = read_full(&mut left_file, local, &mut left_buf)?;
+        let right_n = read_full(&mut right_file, downloaded, &mut right_buf)?;
+        if left_n != right_n || left_buf[..left_n] != right_buf[..right_n] {
+            return Ok(false);
+        }
+        if left_n == 0 {
+            return Ok(true);
+        }
+    }
 }
 
 /// Replace every `var SdkVersion semver.Version = <rest of line>`; returns the count.
