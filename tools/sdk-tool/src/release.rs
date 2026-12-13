@@ -953,11 +953,14 @@ impl<R: Runner> Release<R> {
         let github_repository = github_repository.map(validate_github_repo).transpose()?;
         let destination = absolute(destination)?;
         let names = release_asset_names(version);
-        let parent = destination.parent().ok_or_else(|| {
-            Error::Refusal("release destination must have a parent directory".to_string())
-        })?;
-        let staged = TempDir::in_directory(parent, ".busbar-release-assets-")
-            .map_err(|error| failure(parent, error))?;
+        let staged = destination
+            .parent()
+            .and_then(|parent| TempDir::in_directory(parent, ".busbar-release-assets-").ok())
+            .map(Ok)
+            .unwrap_or_else(|| {
+                TempDir::new("busbar-release-assets-")
+                    .map_err(|error| failure(&std::env::temp_dir(), error))
+            })?;
         for name in &names {
             let path = destination.join(name);
             if !path
