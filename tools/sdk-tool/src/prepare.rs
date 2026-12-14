@@ -413,6 +413,11 @@ pub fn prepare_python(directory: &Path) -> Result<(), String> {
     )?;
     source = python(
         &source,
+        "return __config__.get('endpoint') or _utilities.get_env('BUSBAR_ENDPOINT')",
+        "value = __config__.get('endpoint')\n        return _utilities.get_env('BUSBAR_ENDPOINT') if value is None else value",
+    )?;
+    source = python(
+        &source,
         "return __config__.get('token') or _utilities.get_env('BUSBAR_ADMIN_TOKEN')",
         "value = __config__.get_secret('token')\n        if value is not None:\n            return value\n        value = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n        return pulumi.Output.secret(value) if value is not None else None",
     )?;

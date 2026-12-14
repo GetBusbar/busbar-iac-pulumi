@@ -28,17 +28,17 @@ default: build
 # ---------------------------------------------------------------------------
 
 tfgen:: ## Build the pulumi-tfgen-busbar binary
-	cd $(PROVIDER_PATH) && go build -o $(BIN)/$(TFGEN) -ldflags "$(LDFLAGS)" ./cmd/$(TFGEN)
+	cd "$(PROVIDER_PATH)" && go build -o "$(BIN)/$(TFGEN)" -ldflags "$(LDFLAGS)" "./cmd/$(TFGEN)"
 
 check_pulumi:: ## Check the pinned Pulumi CLI before generating files
 	$(SDK_TOOL) check-pulumi
 
 schema:: check_pulumi tfgen ## Generate the Pulumi Package Schema (schema.json)
-	$(BIN)/$(TFGEN) schema --out $(PROVIDER_PATH)/cmd/$(PROVIDER)
-	cp $(SCHEMA_PATH) $(SCHEMA_EMBED)
+	"$(BIN)/$(TFGEN)" schema --out "$(PROVIDER_PATH)/cmd/$(PROVIDER)"
+	cp "$(SCHEMA_PATH)" "$(SCHEMA_EMBED)"
 
 provider:: schema ## Build the pulumi-resource-busbar plugin binary (embeds the schema)
-	cd $(PROVIDER_PATH) && go build -o $(BIN)/$(PROVIDER) -ldflags "$(LDFLAGS)" ./cmd/$(PROVIDER)
+	cd "$(PROVIDER_PATH)" && go build -o "$(BIN)/$(PROVIDER)" -ldflags "$(LDFLAGS)" "./cmd/$(PROVIDER)"
 
 # ---------------------------------------------------------------------------
 # Generate SDKs from the schema.
@@ -47,15 +47,15 @@ provider:: schema ## Build the pulumi-resource-busbar plugin binary (embeds the 
 build_sdks:: build_nodejs build_python build_go ## Generate all language SDKs
 
 build_nodejs:: schema ## Generate the TypeScript/JavaScript SDK
-	$(BIN)/$(TFGEN) nodejs --out sdk/nodejs
+	"$(BIN)/$(TFGEN)" nodejs --out sdk/nodejs
 	$(SDK_TOOL) prepare-nodejs sdk/nodejs
 
 build_python:: schema ## Generate the Python SDK
-	$(BIN)/$(TFGEN) python --out sdk/python
+	"$(BIN)/$(TFGEN)" python --out sdk/python
 	$(SDK_TOOL) prepare-python sdk/python
 
 build_go:: schema ## Generate the Go SDK
-	$(BIN)/$(TFGEN) go --out sdk/go
+	"$(BIN)/$(TFGEN)" go --out sdk/go
 	$(SDK_TOOL) prepare-go sdk/go
 
 # ---------------------------------------------------------------------------
@@ -63,12 +63,12 @@ build_go:: schema ## Generate the Go SDK
 # ---------------------------------------------------------------------------
 
 ensure:: ## Download Go module dependencies
-	cd $(PROVIDER_PATH) && go mod download
-	cd $(PROVIDER_PATH)/shim && go mod download
+	cd "$(PROVIDER_PATH)" && go mod download
+	cd "$(PROVIDER_PATH)/shim" && go mod download
 	cd sdk && go mod download
 
 lint:: ## Vet the provider module
-	cd $(PROVIDER_PATH) && go vet ./...
+	cd "$(PROVIDER_PATH)" && go vet ./...
 
 drift:: build ## Regenerate everything and fail if the tree changed
 	git diff --exit-code
@@ -77,9 +77,9 @@ drift:: build ## Regenerate everything and fail if the tree changed
 build:: provider build_sdks ## Alias: build provider + all SDKs
 
 clean:: ## Remove generated schema artifacts and local binaries
-	rm -f $(SCHEMA_PATH)
-	rm -rf $(BIN)
+	rm -f "$(SCHEMA_PATH)"
+	rm -rf "$(BIN)"
 
 help:: ## Show this help
-	@grep -hE '^[a-zA-Z_-]+::?.*?## .*$$' $(MAKEFILE_LIST) | \
+	@grep -hE '^[a-zA-Z_-]+::?.*?## .*$$' "$(MAKEFILE_LIST)" | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'

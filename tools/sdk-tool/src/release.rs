@@ -84,7 +84,28 @@ const PROVIDER_SOURCES: [&str; 3] = [
     ":(exclude)provider/cmd/pulumi-resource-busbar/schema-embed.json",
 ];
 
-#[derive(Debug)]
+fn redact_url_credentials(mut text: &str) -> String {
+    let mut redacted = String::with_capacity(text.len());
+    while let Some(scheme) = text.find("://") {
+        let start = scheme + 3;
+        redacted.push_str(&text[..start]);
+        text = &text[start..];
+        let end = text
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '\'' | '"'))
+            .unwrap_or(text.len());
+        let authority = &text[..end];
+        if let Some((_, host)) = authority.rsplit_once('@') {
+            redacted.push_str("REDACTED@");
+            redacted.push_str(host);
+        } else {
+            redacted.push_str(authority);
+        }
+        text = &text[end..];
+    }
+    redacted.push_str(text);
+    redacted
+}
+
 pub enum Error {
     /// An expected refusal, reported to the operator as a plain message.
     Refusal(String),
@@ -101,32 +122,29 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Refusal(message) | Error::Failure(message) => f.write_str(message),
-            Error::Command {
-                args,
-                code: Some(code),
-                stderr,
-            } => {
-                let detail = stderr.trim();
-                if detail.is_empty() {
-                    write!(f, "command {args:?} exited with status {code}")
-                } else {
-                    write!(f, "command {args:?} exited with status {code}: {detail}")
-                }
+            Error::Refusal(message) | Error::Failure(message) => {
+                f.write_str(&redact_url_credentials(message))
             }
-            Error::Command {
-                args,
-                code: None,
-                stderr,
-            } => {
-                let detail = stderr.trim();
-                if detail.is_empty() {
-                    write!(f, "command {args:?} was terminated by a signal")
-                } else {
-                    write!(f, "command {args:?} was terminated by a signal: {detail}")
+            Error::Command { args, code, stderr } => {
+                let args: Vec<_> = args.iter().map(|arg| redact_url_credentials(arg)).collect();
+                write!(f, "command {args:?}")?;
+                match code {
+                    Some(code) => write!(f, " exited with status {code}")?,
+                    None => f.write_str(" was terminated by a signal")?,
                 }
+                let detail = stderr.trim();
+                if !detail.is_empty() {
+                    write!(f, ": {}", redact_url_credentials(detail))?;
+                }
+                Ok(())
             }
         }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -248,7 +266,7 @@ impl Runner for System {
         // shown unless the caller handles an expected failure itself.
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         if !cmd.quiet {
-            eprint!("{stderr}");
+            eprint!("{}", redact_url_credentials(&stderr));
         }
         if !output.status.success() {
             return Err(Error::Command {
@@ -831,23 +849,22 @@ impl<R: Runner> Release<R> {
         validate_version(version)?;
         let source = self.require_release_head(version)?;
         let remote = self.origin_url(true)?;
+        // A fresh remote avoids appending to configured URLs on older Git.
         // An explicit push URL prevents Git from reapplying pushInsteadOf to
         // the already-resolved URL. Check that insteadOf cannot redirect it.
-        let url = format!("remote.sdk-tool-publish.url={remote}");
-        let push_url = format!("remote.sdk-tool-publish.pushurl={remote}");
-        let git = [
-            "git",
-            "-c",
-            "remote.sdk-tool-publish.url=",
-            "-c",
-            &url,
-            "-c",
-            "remote.sdk-tool-publish.pushurl=",
-            "-c",
-            &push_url,
-        ];
+        let keys = self.run(&["git", "config", "--name-only", "--list"])?;
+        let name = (0..)
+            .map(|index| format!("sdk-tool-publish-{index}"))
+            .find(|name| {
+                let prefix = format!("remote.{name}.");
+                !keys.lines().any(|key| key.starts_with(&prefix))
+            })
+            .expect("a finite config has an unused remote name");
+        let url = format!("remote.{name}.url={remote}");
+        let push_url = format!("remote.{name}.pushurl={remote}");
+        let git = ["git", "-c", &url, "-c", &push_url];
         let mut check = git.to_vec();
-        check.extend(["ls-remote", "--get-url", "--", "sdk-tool-publish"]);
+        check.extend(["ls-remote", "--get-url", "--", &name]);
         if self.run(&check)? != remote
             || self.run(&["git", "ls-remote", "--get-url", "--", &remote])? != remote
         {
@@ -983,7 +1000,7 @@ impl<R: Runner> Release<R> {
                 // A simultaneous publisher can only make this fail; no force update.
                 let refspec = format!("{commit}:{tag}");
                 let mut push = git.to_vec();
-                push.extend(["push", "--no-follow-tags", "sdk-tool-publish", &refspec]);
+                push.extend(["push", "--no-follow-tags", &name, &refspec]);
                 self.run(&push)?;
             }
         }
@@ -1332,8 +1349,8 @@ pub fn cli<R: Runner>(
     match result {
         Ok(()) => 0,
         // Expected refusals are messages for the operator, not crashes.
-        Err(Error::Refusal(message)) => {
-            let _ = writeln!(err, "release: error: {message}");
+        Err(error @ Error::Refusal(_)) => {
+            let _ = writeln!(err, "release: error: {error}");
             1
         }
         Err(error) => {

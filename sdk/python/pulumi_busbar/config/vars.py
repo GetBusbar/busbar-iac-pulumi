@@ -46,7 +46,8 @@ class _ExportableConfig(types.ModuleType):
         """
         Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
         """
-        return __config__.get('endpoint') or _utilities.get_env('BUSBAR_ENDPOINT')
+        value = __config__.get('endpoint')
+        return _utilities.get_env('BUSBAR_ENDPOINT') if value is None else value
 
     @_builtins.property
     def insecure(self) -> Optional[bool]:
