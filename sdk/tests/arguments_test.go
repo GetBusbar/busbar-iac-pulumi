@@ -377,3 +377,95 @@ func TestGetResourcesMarkSecretInputsAndOutputsWithoutMutatingCaller(t *testing.
 		t.Fatal(err)
 	}
 }
+
+func TestGetHookReadsUnsetOnEmptyAsNil(t *testing.T) {
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		hook, err := busbar.GetHook(ctx, "existing-hook", pulumi.ID("ranker"), nil)
+		if err != nil {
+			return err
+		}
+		var onEmpty pulumi.StringPtrOutput = hook.OnEmpty
+		result, err := internals.UnsafeAwaitOutput(context.Background(), onEmpty)
+		if err != nil {
+			return err
+		}
+		if !result.Known || (result.Value != nil && result.Value != (*string)(nil)) {
+			return fmt.Errorf("GetHook onEmpty = %#v, want known nil", result)
+		}
+		return nil
+	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetResourcesApplyPackageDefaultsAndCallerOverrides(t *testing.T) {
+	const defaultURL = "github://api.github.com/getbusbar"
+	const overrideURL = "https://plugins.example.test"
+	const overrideVersion = "9.8.7"
+
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		// Observe the options Pulumi receives before its monitor handles plugin selection.
+		var observed *pulumi.ResourceOptions
+		var observeErr error
+		observe := pulumi.Transformations([]pulumi.ResourceTransformation{
+			func(args *pulumi.ResourceTransformationArgs) *pulumi.ResourceTransformationResult {
+				observed, observeErr = pulumi.NewResourceOptions(args.Opts...)
+				return nil
+			},
+		})
+		if _, err := busbar.NewHook(ctx, "new-hook", newHookArguments(), observe); err != nil {
+			return err
+		}
+		if observed == nil || observeErr != nil {
+			return fmt.Errorf("could not inspect constructor options: %v", observeErr)
+		}
+		// The constructor supplies the stamped package version, or an empty version in source builds.
+		defaultVersion := observed.Version
+		id := pulumi.ID("existing")
+		for _, lookup := range []struct {
+			name string
+			read func(...pulumi.ResourceOption) error
+		}{
+			{"virtual-key", func(opts ...pulumi.ResourceOption) error {
+				_, err := busbar.GetVirtualKey(ctx, "virtual-key", id, nil, opts...)
+				return err
+			}},
+			{"config", func(opts ...pulumi.ResourceOption) error {
+				_, err := busbar.GetConfig(ctx, "config", id, nil, opts...)
+				return err
+			}},
+			{"hook", func(opts ...pulumi.ResourceOption) error {
+				_, err := busbar.GetHook(ctx, "hook", id, nil, opts...)
+				return err
+			}},
+		} {
+			for _, test := range []struct {
+				version string
+				url     string
+				opts    []pulumi.ResourceOption
+			}{
+				{defaultVersion, defaultURL, []pulumi.ResourceOption{observe}},
+				{overrideVersion, overrideURL, []pulumi.ResourceOption{
+					observe, pulumi.Version(overrideVersion), pulumi.PluginDownloadURL(overrideURL),
+				}},
+			} {
+				observed, observeErr = nil, nil
+				if err := lookup.read(test.opts...); err != nil {
+					return err
+				}
+				if observed == nil || observeErr != nil {
+					return fmt.Errorf("could not inspect %s read options: %v", lookup.name, observeErr)
+				}
+				if observed.Version != test.version || observed.PluginDownloadURL != test.url {
+					return fmt.Errorf("%s read plugin version/URL = %q/%q, want %q/%q",
+						lookup.name, observed.Version, observed.PluginDownloadURL, test.version, test.url)
+				}
+			}
+		}
+		return nil
+	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}

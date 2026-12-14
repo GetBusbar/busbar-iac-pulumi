@@ -1494,6 +1494,9 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
     let f = Fixture::new();
     let (directory, names) = f.provider_assets();
     let explicit_stage = temp();
+    let stage_alias = f.root.join("stage-alias");
+    let expected_root = fs::canonicalize(explicit_stage.path()).unwrap();
+    std::os::unix::fs::symlink(&expected_root, &stage_alias).unwrap();
     let upload_cwds = RefCell::new(Vec::new());
     let mut release = Release::new(
         &f.root,
@@ -1508,7 +1511,9 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
                 return ok(&provider_metadata(&names[..0], true, false));
             }
             if cmd.starts_with(&["gh", "release", "upload"]) {
-                upload_cwds.borrow_mut().push(cmd.cwd.clone());
+                upload_cwds
+                    .borrow_mut()
+                    .push(fs::canonicalize(&cmd.cwd).unwrap());
                 return ok("");
             }
             if cmd.starts_with(&["gh", "release", "edit"]) {
@@ -1520,15 +1525,11 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
             ok("source")
         }),
     )
-    .with_stage_dir(explicit_stage.path());
+    .with_stage_dir(&stage_alias);
     release.publish_provider("0.2.0", &directory).unwrap();
     let cwds = upload_cwds.borrow();
     assert_eq!(cwds.len(), names.len());
-    let expected_root = fs::canonicalize(explicit_stage.path()).unwrap();
-    assert!(cwds.iter().all(|cwd| {
-        let canonical = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.clone());
-        canonical.starts_with(&expected_root)
-    }));
+    assert!(cwds.iter().all(|cwd| cwd.starts_with(&expected_root)));
 
     // Quiet lookup failures other than "release not found" must include stderr in Display.
     let mut failing = Release::new(
@@ -1552,4 +1553,67 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
             .contains("HTTP 403: Resource not accessible"),
         "quiet lookup error dropped stderr: {err}"
     );
+}
+
+#[test]
+fn provider_publication_retries_after_partial_sibling_stage() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let sibling_root = fs::canonicalize(directory.parent().unwrap()).unwrap();
+    let fallback_root = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let failed_stage = RefCell::new(None::<PathBuf>);
+    let uploads = Cell::new(0);
+    let published = Cell::new(false);
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(&provider_metadata(&[], true, false));
+            }
+            if cmd.starts_with(&["gh", "release", "upload"]) {
+                let cwd = fs::canonicalize(&cmd.cwd).unwrap();
+                assert_eq!(cwd.parent(), Some(fallback_root.as_path()));
+                let failed_stage = failed_stage.borrow();
+                let failed_stage = failed_stage
+                    .as_ref()
+                    .expect("sibling staging was attempted");
+                assert!(!failed_stage.exists());
+                let name = &names[uploads.get()];
+                assert_eq!(cmd.last(), name);
+                assert_eq!(
+                    fs::read(cmd.cwd.join(name)).unwrap(),
+                    fs::read(directory.join(name)).unwrap()
+                );
+                uploads.set(uploads.get() + 1);
+                return ok("");
+            }
+            assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com", RELEASE_API]));
+            if cmd.after("--method") == Some("PATCH") {
+                assert_eq!(cmd.after("-F"), Some("draft=false"));
+                published.set(true);
+                return ok("");
+            }
+            ok(&provider_metadata(&names, true, true))
+        }),
+    );
+    release
+        .publish_provider_with_snapshot("0.2.0", &directory, None, None, |source, snapshot| {
+            let stage = snapshot.parent().unwrap();
+            if source.ends_with(&names[1])
+                && fs::canonicalize(stage.parent().unwrap())? == sibling_root
+            {
+                assert!(stage.join(&names[0]).is_file());
+                fs::write(snapshot, b"partial snapshot")?;
+                failed_stage.replace(Some(stage.to_path_buf()));
+                return Err(std::io::Error::other("injected sibling snapshot failure"));
+            }
+            fs::copy(source, snapshot)?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(uploads.get(), names.len());
+    assert!(published.get());
 }

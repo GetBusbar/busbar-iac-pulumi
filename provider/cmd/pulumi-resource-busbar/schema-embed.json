@@ -275,7 +275,6 @@
                 "kind",
                 "module",
                 "name",
-                "onEmpty",
                 "onError",
                 "phase",
                 "priority",

@@ -576,3 +576,27 @@ fn node_provider_token_registration() {
         "expected compiled provider token test to execute and pass:\n{stdout}\n{stderr}"
     );
 }
+
+#[test]
+fn hook_on_empty_is_optional_in_schema_and_sdks() {
+    let schema = schema();
+    let hook = at(&schema, &["resources", "busbar:index/hook:Hook"]);
+    assert_eq!(
+        at(hook, &["properties", "onEmpty", "type"]).as_str(),
+        Some("string")
+    );
+    assert!(at(hook, &["required"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|name| name.as_str() != Some("onEmpty")));
+
+    let root = root();
+    assert!(read(&root.join("sdk/nodejs/hook.ts"))
+        .contains("declare public readonly onEmpty: pulumi.Output<string | undefined>;"));
+    let go = read(&root.join("sdk/go/busbar/hook.go"));
+    assert!(go.contains("OnEmpty pulumi.StringPtrOutput `pulumi:\"onEmpty\"`"));
+    assert!(go.contains("func (o HookOutput) OnEmpty() pulumi.StringPtrOutput"));
+    assert!(read(&root.join("sdk/python/pulumi_busbar/hook.py"))
+        .contains("def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:"));
+}

@@ -133,6 +133,7 @@ func GetVirtualKey(ctx *pulumi.Context,
 		"secret",
 	})
 	opts = append(opts[:len(opts):len(opts)], secrets)
+	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource VirtualKey
 	err := ctx.ReadResource("busbar:index/virtualKey:VirtualKey", name, id, state, &resource, opts...)
 	if err != nil {

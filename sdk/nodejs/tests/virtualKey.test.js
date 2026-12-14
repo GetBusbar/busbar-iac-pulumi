@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const pulumi = require("@pulumi/pulumi");
 const { isRpcSecret, unwrapRpcSecret } = require("@pulumi/pulumi/runtime/rpc");
+const { Hook } = require("../bin/hook");
 const { Provider } = require("../bin/provider");
 const { VirtualKey } = require("../bin/virtualKey");
 
@@ -54,4 +55,11 @@ test("provider registers each defined token as secret", { timeout: 10000 }, asyn
             process.env.BUSBAR_ADMIN_TOKEN = previous;
         }
     }
+});
+
+test("hook reads back an unset onEmpty as undefined", { timeout: 10000 }, async () => {
+    await mocksReady;
+    const hook = Hook.get("existing-hook", "ranker");
+    const onEmpty = await new Promise(resolve => hook.onEmpty.apply(resolve));
+    assert.equal(onEmpty, undefined);
 });

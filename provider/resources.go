@@ -103,7 +103,8 @@ func Provider() tfbridge.ProviderInfo {
 				ComputeID: tfbridge.DelegateIDField("name", mainPkg, repositoryURL),
 				Fields: map[string]*tfbridge.SchemaInfo{
 					// Keep the canonical field name instead of pluralizing this list.
-					"phase": {Name: "phase"},
+					"phase":    {Name: "phase"},
+					"on_empty": {MarkAsOptional: tfbridge.True()},
 				},
 			},
 			"busbar_config": {

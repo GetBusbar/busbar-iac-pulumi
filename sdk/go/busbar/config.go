@@ -158,6 +158,7 @@ func GetConfig(ctx *pulumi.Context,
 		"document",
 	})
 	opts = append(opts[:len(opts):len(opts)], secrets)
+	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource Config
 	err := ctx.ReadResource("busbar:index/config:Config", name, id, state, &resource, opts...)
 	if err != nil {

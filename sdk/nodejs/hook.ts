@@ -89,7 +89,7 @@ export class Hook extends pulumi.CustomResource {
     /**
      * Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
      */
-    declare public readonly onEmpty: pulumi.Output<string>;
+    declare public readonly onEmpty: pulumi.Output<string | undefined>;
     /**
      * Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
      */
