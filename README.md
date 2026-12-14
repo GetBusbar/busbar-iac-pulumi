@@ -118,13 +118,13 @@ make build VERSION="$VERSION"
 release() { cargo run --quiet --locked --manifest-path tools/sdk-tool/Cargo.toml -- release "$@"; }
 release prepare "$VERSION"           # stamp SDK versions
 release archives "$VERSION"          # cross-compile into dist/provider
-release publish-sdk "$VERSION"       # sdk/vVERSION Go module tag
+release publish-sdk "$VERSION" --github-repo GetBusbar/pulumi-busbar      # sdk/vVERSION Go module tag
 release publish-provider "$VERSION" --github-repo GetBusbar/pulumi-busbar
 ```
 
-`publish-provider` uses `--github-repo OWNER/REPO` to select the GitHub
-publishing destination from a GitLab checkout. Without the option, it uses
-the GitHub repository identified by `origin`. The selected GitHub repository
+`publish-sdk` and `publish-provider` use `--github-repo OWNER/REPO` to select
+the GitHub publishing destination from a GitLab checkout. Without the option,
+they use the repository identified by `origin`. The selected GitHub repository
 must already have the root tag with the same object ID as the local tag.
 
 The archives cover Linux, macOS, and Windows on amd64 and arm64 and use Pulumi's

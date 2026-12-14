@@ -2,12 +2,17 @@ package busbar
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
+	pf "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/pf/tfbridge"
 	"github.com/pulumi/pulumi/pkg/v3/codegen/schema"
 	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/resource/plugin"
+	pulumirpc "github.com/pulumi/pulumi/sdk/v3/proto/go"
 )
 
 func TestRedactedResourceFieldsAreOptionalSecrets(t *testing.T) {
@@ -103,5 +108,56 @@ func TestHookOnEmptyMayBeAbsent(t *testing.T) {
 	field := Provider().Resources["busbar_hook"].Fields["on_empty"]
 	if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
 		t.Fatal("on_empty must be optional because an unset policy reads back as null")
+	}
+}
+
+func TestExplicitEmptyTokenDoesNotActivateAmbientEnvCredential(t *testing.T) {
+	t.Setenv("BUSBAR_ADMIN_TOKEN", "ambient-secret-token")
+	t.Setenv("BUSBAR_ENDPOINT", "https://ambient.example:8081")
+
+	ctx := context.Background()
+	schemaBytes, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := pf.NewProviderServer(ctx, nil, Provider(), pf.ProviderMetadata{PackageSchema: schemaBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inputs, err := plugin.MarshalProperties(resource.PropertyMap{
+		"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
+		"token":    resource.MakeSecret(resource.NewStringProperty("")),
+	}, plugin.MarshalOptions{KeepSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResp, checkErr := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
+		Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::explicit",
+		News: inputs,
+	})
+	if checkErr == nil && len(checkResp.GetFailures()) == 0 {
+		_, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{
+			Args: checkResp.GetInputs(),
+		})
+		if cfgErr == nil {
+			t.Fatal("expected explicit empty token to fail configuration instead of activating BUSBAR_ADMIN_TOKEN")
+		}
+	}
+
+	// Omitting token/endpoint still falls back to ambient environment variables.
+	omittedInputs, err := plugin.MarshalProperties(resource.PropertyMap{}, plugin.MarshalOptions{KeepSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	omittedCheck, err := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
+		Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::ambient",
+		News: omittedInputs,
+	})
+	if err != nil || len(omittedCheck.GetFailures()) != 0 {
+		t.Fatalf("expected omitted credentials to pass CheckConfig, err=%v failures=%v", err, omittedCheck.GetFailures())
+	}
+	if _, err := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: omittedCheck.GetInputs()}); err != nil {
+		t.Fatalf("expected omitted credentials to configure from ambient env, got %v", err)
 	}
 }

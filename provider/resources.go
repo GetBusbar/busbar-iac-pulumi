@@ -17,6 +17,7 @@ package busbar
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -24,7 +25,9 @@ import (
 	tfpf "github.com/GetBusbar/terraform-provider-busbar/shim/busbarshim"
 	pf "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/pf/tfbridge"
 	"github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfbridge"
+	shim "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfshim"
 	"github.com/pulumi/pulumi/pkg/v3/codegen/schema"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
 
 	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
 )
@@ -77,6 +80,7 @@ func Provider() tfbridge.ProviderInfo {
 		},
 
 		// Environment fallbacks matching the upstream provider.
+		PreConfigureCallback: rejectExplicitEmptyCredentials,
 		Config: map[string]*tfbridge.SchemaInfo{
 			"endpoint": {
 				Default: &tfbridge.DefaultInfo{
@@ -167,6 +171,22 @@ func Provider() tfbridge.ProviderInfo {
 	info.SetAutonaming(255, "-")
 
 	return info
+}
+
+func rejectExplicitEmptyCredentials(vars resource.PropertyMap, _ shim.ResourceConfig) error {
+	for _, key := range []resource.PropertyKey{"token", "endpoint"} {
+		v, ok := vars[key]
+		if !ok {
+			continue
+		}
+		if v.IsSecret() {
+			v = v.SecretValue().Element
+		}
+		if v.IsString() && v.StringValue() == "" {
+			return fmt.Errorf("explicit empty %q is not allowed; omit it to use the environment fallback", key)
+		}
+	}
+	return nil
 }
 
 // literalAPINames matches whole API names only, never a prefix of a longer identifier.
