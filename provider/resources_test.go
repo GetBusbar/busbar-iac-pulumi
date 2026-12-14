@@ -2,16 +2,34 @@ package busbar
 
 import (
 	"context"
-	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
-	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
+	"slices"
 	"testing"
+
+	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
+	"github.com/pulumi/pulumi/pkg/v3/codegen/schema"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/resource"
 )
 
-func TestConfigDocumentSecret(t *testing.T) {
-	resource := Provider().Resources["busbar_config"]
-	field := resource.Fields["document"]
-	if field == nil || field.Secret == nil || !*field.Secret {
-		t.Fatal("config documents must retain secret metadata when regenerating SDKs")
+func TestRedactedResourceFieldsAreOptionalSecrets(t *testing.T) {
+	provider := Provider()
+	for token, name := range map[string]string{"busbar_config": "document", "busbar_hook": "settings"} {
+		field := provider.Resources[token].Fields[name]
+		if field == nil || field.Secret == nil || !*field.Secret {
+			t.Errorf("%s.%s must retain secret metadata", token, name)
+		}
+		if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
+			t.Errorf("%s.%s must be optional on readback", token, name)
+		}
+	}
+}
+
+func TestConfigDocumentRemainsRequiredOnCreate(t *testing.T) {
+	const token = "busbar:index/config:Config"
+	spec := schema.PackageSpec{Resources: map[string]schema.ResourceSpec{token: {}}}
+	Provider().SchemaPostProcessor(&spec)
+	config := spec.Resources[token]
+	if !slices.Contains(config.RequiredInputs, "document") || slices.Contains(config.Required, "document") {
+		t.Fatal("Config must require document on create and allow it to be absent on readback")
 	}
 }
 

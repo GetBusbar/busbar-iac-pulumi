@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const pulumi = require("@pulumi/pulumi");
 const { isRpcSecret, unwrapRpcSecret } = require("@pulumi/pulumi/runtime/rpc");
+const { Config } = require("../bin/config_");
 const { Hook } = require("../bin/hook");
 const { Provider } = require("../bin/provider");
 const { VirtualKey } = require("../bin/virtualKey");
@@ -62,4 +63,35 @@ test("hook reads back an unset onEmpty as undefined", { timeout: 10000 }, async 
     const hook = Hook.get("existing-hook", "ranker");
     const onEmpty = await new Promise(resolve => hook.onEmpty.apply(resolve));
     assert.equal(onEmpty, undefined);
+});
+
+function expectSecretOutput(field) {
+    return {
+        transformations: [args => {
+            assert.ok(args.opts.additionalSecretOutputs?.includes(field));
+            return undefined;
+        }],
+    };
+}
+
+test("hook settings can be absent from readback and remain a secret output", { timeout: 10000 }, async () => {
+    await mocksReady;
+    const hook = Hook.get("redacted-hook", "ranker", undefined, expectSecretOutput("settings"));
+    const settings = await new Promise(resolve => hook.settings.apply(resolve));
+    assert.equal(settings, undefined);
+});
+
+test("config keeps managed documents secret and accepts redacted readback", { timeout: 10000 }, async () => {
+    await mocksReady;
+    const document = '{"config":{}}';
+    const options = expectSecretOutput("document");
+    const managed = new Config("managed-config", { document }, options);
+    const read = Config.get("redacted-config", "config", undefined, options);
+
+    assert.equal(await new Promise(resolve => managed.document.apply(resolve)), document);
+    assert.equal(await pulumi.isSecret(managed.document), true);
+    const input = registrations.get("managed-config").inputs.document;
+    assert.ok(isRpcSecret(input));
+    assert.equal(unwrapRpcSecret(input), document);
+    assert.equal(await new Promise(resolve => read.document.apply(resolve)), undefined);
 });

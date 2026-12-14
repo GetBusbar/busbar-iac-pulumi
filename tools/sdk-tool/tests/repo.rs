@@ -600,3 +600,51 @@ fn hook_on_empty_is_optional_in_schema_and_sdks() {
     assert!(read(&root.join("sdk/python/pulumi_busbar/hook.py"))
         .contains("def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:"));
 }
+
+#[test]
+fn redacted_resource_outputs_are_optional_secrets_in_schema_and_sdks() {
+    let schema = schema();
+    let root = root();
+    for (resource, file, node_file, field, go_field) in [
+        ("Hook", "hook", "hook", "settings", "Settings"),
+        ("Config", "config", "config_", "document", "Document"),
+    ] {
+        let token = format!("busbar:index/{file}:{resource}");
+        let spec = at(&schema, &["resources", &token]);
+        assert!(!at(spec, &["required"])
+            .as_array()
+            .unwrap()
+            .contains(&Value::str(field)));
+        for section in ["properties", "inputProperties"] {
+            assert_eq!(at(spec, &[section, field, "secret"]).as_bool(), Some(true));
+        }
+
+        let node = read(&root.join(format!("sdk/nodejs/{node_file}.ts")));
+        assert!(node.contains(&format!(
+            "declare public readonly {field}: pulumi.Output<string | undefined>;"
+        )));
+        let go = read(&root.join(format!("sdk/go/busbar/{file}.go")));
+        assert!(go.contains(&format!(
+            "{go_field} pulumi.StringPtrOutput `pulumi:\"{field}\"`"
+        )));
+        assert!(go.contains(&format!(
+            "func (o {resource}Output) {go_field}() pulumi.StringPtrOutput"
+        )));
+        let python = read(&root.join(format!("sdk/python/pulumi_busbar/{node_file}.py")));
+        assert!(python.contains(&format!(
+            "def {field}(self) -> pulumi.Output[Optional[_builtins.str]]:"
+        )));
+
+        let required_input = at(spec, &["requiredInputs"])
+            .as_array()
+            .unwrap()
+            .contains(&Value::str(field));
+        assert_eq!(required_input, resource == "Config");
+        if resource == "Config" {
+            assert!(node.contains("document: pulumi.Input<string>;"));
+            assert!(go.contains("Document pulumi.StringInput\n"));
+            assert!(python.contains("document: pulumi.Input[_builtins.str]):"));
+            assert!(python.contains("raise TypeError(\"Missing required property 'document'\")"));
+        }
+    }
+}

@@ -110,7 +110,7 @@ type Config struct {
 	// The monotonic config version after the last apply. Process-local; resets to 0 on gateway restart.
 	ConfigVersion pulumi.IntOutput `pulumi:"configVersion"`
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
-	Document pulumi.StringOutput `pulumi:"document"`
+	Document pulumi.StringPtrOutput `pulumi:"document"`
 }
 
 // NewConfig registers a new resource with the given unique name, arguments, and options.
@@ -164,7 +164,7 @@ func GetConfig(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
-	resource.Document = pulumi.ToSecret(resource.Document).(pulumi.StringOutput)
+	resource.Document = pulumi.ToSecret(resource.Document).(pulumi.StringPtrOutput)
 	return &resource, nil
 }
 
@@ -291,8 +291,8 @@ func (o ConfigOutput) ConfigVersion() pulumi.IntOutput {
 }
 
 // The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
-func (o ConfigOutput) Document() pulumi.StringOutput {
-	return o.ApplyT(func(v *Config) pulumi.StringOutput { return v.Document }).(pulumi.StringOutput)
+func (o ConfigOutput) Document() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *Config) pulumi.StringPtrOutput { return v.Document }).(pulumi.StringPtrOutput)
 }
 
 type ConfigArrayOutput struct{ *pulumi.OutputState }

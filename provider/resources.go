@@ -19,10 +19,12 @@ import (
 	_ "embed"
 	"path"
 	"regexp"
+	"slices"
 
 	tfpf "github.com/GetBusbar/terraform-provider-busbar/shim/busbarshim"
 	pf "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/pf/tfbridge"
 	"github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfbridge"
+	"github.com/pulumi/pulumi/pkg/v3/codegen/schema"
 
 	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
 )
@@ -105,12 +107,13 @@ func Provider() tfbridge.ProviderInfo {
 					// Keep the canonical field name instead of pluralizing this list.
 					"phase":    {Name: "phase"},
 					"on_empty": {MarkAsOptional: tfbridge.True()},
+					"settings": {MarkAsOptional: tfbridge.True(), Secret: tfbridge.True()},
 				},
 			},
 			"busbar_config": {
 				Tok: tfbridge.MakeResource(mainPkg, mainMod, "Config"),
 				Fields: map[string]*tfbridge.SchemaInfo{
-					"document": {Secret: tfbridge.True()},
+					"document": {Secret: tfbridge.True(), MarkAsOptional: tfbridge.True()},
 				},
 			},
 		},
@@ -122,6 +125,16 @@ func Provider() tfbridge.ProviderInfo {
 			},
 		},
 
+		SchemaPostProcessor: func(spec *schema.PackageSpec) {
+			// MarkAsOptional applies to both sides of the schema. Config still
+			// needs its full document on create even though reads can omit it.
+			const token = "busbar:index/config:Config"
+			if config, ok := spec.Resources[token]; ok && !slices.Contains(config.RequiredInputs, "document") {
+				config.RequiredInputs = append(config.RequiredInputs, "document")
+				slices.Sort(config.RequiredInputs)
+				spec.Resources[token] = config
+			}
+		},
 		JavaScript: &tfbridge.JavaScriptInfo{
 			PackageName: "@getbusbar/pulumi-busbar",
 			DevDependencies: map[string]string{
