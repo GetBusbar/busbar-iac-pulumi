@@ -62,7 +62,7 @@ fn ci_has_one_ordinary_job() {
                     .all(|character| character.is_ascii_lowercase() || character == '-')
         })
         .collect();
-    assert_eq!(jobs, ["workflow", "default", "variables", "ci"]);
+    assert_eq!(jobs, ["workflow", "default", "variables", "ci", "mirror"]);
     assert!(ci.contains("    - sh ci/run.sh"));
 }
 
