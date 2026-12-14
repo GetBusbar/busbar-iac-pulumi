@@ -84,18 +84,68 @@ const PROVIDER_SOURCES: [&str; 3] = [
     ":(exclude)provider/cmd/pulumi-resource-busbar/schema-embed.json",
 ];
 
+const REDACTED: &str = "REDACTED";
+
+fn scheme_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')
+}
+
+fn authority_delimiter(ch: char) -> bool {
+    matches!(ch, '/' | '?' | '#')
+}
+
+/// Locate the userinfo in an argv element containing a URL or a key=URL.
+fn argument_userinfo(arg: &str) -> Option<(usize, &str)> {
+    let (prefix, rest) = arg.split_once("://")?;
+    let scheme = prefix.rsplit('=').next()?;
+    if !scheme.starts_with(|ch: char| ch.is_ascii_alphabetic()) || !scheme.chars().all(scheme_char)
+    {
+        return None;
+    }
+    let end = rest.find(authority_delimiter).unwrap_or(rest.len());
+    let (userinfo, _) = rest[..end].rsplit_once('@')?;
+    Some((prefix.len() + 3, userinfo))
+}
+
+fn redact_argument(arg: &str) -> String {
+    if let Some((start, userinfo)) = argument_userinfo(arg) {
+        let end = start + userinfo.len();
+        format!("{}{REDACTED}{}", &arg[..start], &arg[end..])
+    } else {
+        redact_url_credentials(arg)
+    }
+}
+
 fn redact_url_credentials(mut text: &str) -> String {
     let mut redacted = String::with_capacity(text.len());
     while let Some(scheme) = text.find("://") {
+        let quote = text[..scheme]
+            .trim_end_matches(scheme_char)
+            .chars()
+            .next_back()
+            .filter(|ch| matches!(ch, '\'' | '"'));
         let start = scheme + 3;
         redacted.push_str(&text[..start]);
         text = &text[start..];
         let end = text
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '\'' | '"'))
+            .find(|ch: char| ch.is_whitespace() || authority_delimiter(ch))
             .unwrap_or(text.len());
+        let end = if let Some(q) = quote {
+            let quoted_end = text[..end].find(q).unwrap_or(end);
+            if text[..quoted_end].contains('@') || !text[..end].contains('@') {
+                quoted_end
+            } else {
+                end
+            }
+        } else if !text[..end].contains('@') {
+            text[..end].find(['\'', '"']).unwrap_or(end)
+        } else {
+            end
+        };
         let authority = &text[..end];
         if let Some((_, host)) = authority.rsplit_once('@') {
-            redacted.push_str("REDACTED@");
+            redacted.push_str(REDACTED);
+            redacted.push('@');
             redacted.push_str(host);
         } else {
             redacted.push_str(authority);
@@ -104,6 +154,55 @@ fn redact_url_credentials(mut text: &str) -> String {
     }
     redacted.push_str(text);
     redacted
+}
+
+fn redact_diagnostic(text: &str, args: &[String]) -> String {
+    let mut text = text.to_string();
+    // Replacing known userinfo also covers bare credentials, raw URLs, and
+    // complete key=URL arguments, regardless of how the subprocess quotes them.
+    for (_, userinfo) in args.iter().filter_map(|arg| argument_userinfo(arg)) {
+        if !userinfo.is_empty() {
+            text = text.replace(userinfo, REDACTED);
+        }
+    }
+    redact_url_credentials(&text)
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::{redact_argument, redact_url_credentials};
+
+    #[test]
+    fn redacts_structured_push_url() {
+        assert_eq!(
+            redact_argument("remote.origin.pushurl=https://user:p'ass@host/repo.git"),
+            "remote.origin.pushurl=https://REDACTED@host/repo.git"
+        );
+    }
+
+    #[test]
+    fn redacts_quoted_and_unquoted_urls_in_diagnostics() {
+        for (input, expected) in [
+            (
+                r#"fatal: 'https://user:p"ass@host/repo.git'"#,
+                "fatal: 'https://REDACTED@host/repo.git'",
+            ),
+            (
+                "fatal: 'https://user:p'ass@host/repo.git'",
+                "fatal: 'https://REDACTED@host/repo.git'",
+            ),
+            (
+                "fatal: https://user:p'ass@host/repo.git",
+                "fatal: https://REDACTED@host/repo.git",
+            ),
+            (
+                "fatal: 'https://host' and user@example.test",
+                "fatal: 'https://host' and user@example.test",
+            ),
+        ] {
+            assert_eq!(redact_url_credentials(input), expected);
+        }
+    }
 }
 
 pub enum Error {
@@ -126,15 +225,15 @@ impl fmt::Display for Error {
                 f.write_str(&redact_url_credentials(message))
             }
             Error::Command { args, code, stderr } => {
-                let args: Vec<_> = args.iter().map(|arg| redact_url_credentials(arg)).collect();
-                write!(f, "command {args:?}")?;
+                let safe_args: Vec<_> = args.iter().map(|arg| redact_argument(arg)).collect();
+                write!(f, "command {safe_args:?}")?;
                 match code {
                     Some(code) => write!(f, " exited with status {code}")?,
                     None => f.write_str(" was terminated by a signal")?,
                 }
                 let detail = stderr.trim();
                 if !detail.is_empty() {
-                    write!(f, ": {}", redact_url_credentials(detail))?;
+                    write!(f, ": {}", redact_diagnostic(detail, args))?;
                 }
                 Ok(())
             }
@@ -264,13 +363,13 @@ impl Runner for System {
         };
         // stderr is captured so callers can classify failures; it is still
         // shown unless the caller handles an expected failure itself.
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let stderr = redact_diagnostic(&String::from_utf8_lossy(&output.stderr), &cmd.args);
         if !cmd.quiet {
-            eprint!("{}", redact_url_credentials(&stderr));
+            eprint!("{stderr}");
         }
         if !output.status.success() {
             return Err(Error::Command {
-                args: cmd.args.clone(),
+                args: cmd.args.iter().map(|arg| redact_argument(arg)).collect(),
                 code: output.status.code(),
                 stderr,
             });

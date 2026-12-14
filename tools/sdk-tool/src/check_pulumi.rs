@@ -67,6 +67,17 @@ pub fn check_version(expected: &str, actual: Result<String, String>) -> Result<(
 
 /// `check-pulumi [--required-version]`, returning the process exit code.
 pub fn cli(args: &[String], root: &Path, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let print_required = match args {
+        [] => false,
+        [flag] if flag == "--required-version" => true,
+        _ => {
+            let _ = writeln!(
+                err,
+                "usage: check-pulumi [--required-version]\ncheck-pulumi: error: unexpected arguments {args:?}"
+            );
+            return 2;
+        }
+    };
     let go_mod = root.join("provider/go.mod");
     let expected = match required_version(&go_mod) {
         Ok(version) => version,
@@ -75,7 +86,7 @@ pub fn cli(args: &[String], root: &Path, out: &mut dyn Write, err: &mut dyn Writ
             return 1;
         }
     };
-    if args.len() == 1 && args[0] == "--required-version" {
+    if print_required {
         if let Err(error) = writeln!(out, "{}", expected.strip_prefix('v').unwrap_or(&expected)) {
             let _ = writeln!(err, "check-pulumi: {error}");
             return 1;
