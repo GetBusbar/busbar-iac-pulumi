@@ -63,7 +63,7 @@ Object.defineProperty(exports, "insecure", {
 });
 
 /**
- * Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+ * Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
  */
 export declare const token: pulumi.Output<string> | undefined;
 Object.defineProperty(exports, "token", {

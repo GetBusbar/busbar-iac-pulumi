@@ -36,15 +36,17 @@ import * as utilities from "./utilities";
  *                 },
  *             },
  *         },
+ *         "identity-providers": {
+ *             "admin-tokens": {
+ *                 module: "admin-tokens",
+ *                 token: {
+ *                     env: "BUSBAR_ADMIN_TOKEN",
+ *                 },
+ *             },
+ *         },
  *         auth: {
  *             chain: ["keys"],
- *             admin_auth: [{
- *                 "admin-tokens": {
- *                     token: {
- *                         env: "BUSBAR_ADMIN_TOKEN",
- *                     },
- *                 },
- *             }],
+ *             admin_auth: ["admin-tokens"],
  *         },
  *     },
  *     providers: {
@@ -98,7 +100,7 @@ export class Config extends pulumi.CustomResource {
     }
 
     /**
-     * The monotonic config version after the last apply. Process-local; resets to 0 on gateway restart.
+     * Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
      */
     declare public /*out*/ readonly configVersion: pulumi.Output<number>;
     /**
@@ -141,7 +143,7 @@ export class Config extends pulumi.CustomResource {
  */
 export interface ConfigState {
     /**
-     * The monotonic config version after the last apply. Process-local; resets to 0 on gateway restart.
+     * Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
      */
     configVersion?: pulumi.Input<number | undefined>;
     /**

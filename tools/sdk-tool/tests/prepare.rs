@@ -117,12 +117,8 @@ fn go_stock() -> Edits {
             "virtualKey.go",
             "virtualKey",
             &[
-                (
-                    "AwsSecretAccessKey",
-                    "awsSecretAccessKey",
-                    "pulumi.StringPtrOutput",
-                ),
-                ("Secret", "secret", "pulumi.StringPtrOutput"),
+                ("IssuedSecret", "issuedSecret", "pulumi.StringPtrOutput"),
+                ("Token", "token", "pulumi.StringPtrOutput"),
             ][..],
         ),
     ] {
@@ -240,12 +236,12 @@ fn nodejs_stock() -> Edits {
             "virtualKey.ts".to_string(),
             vec![
                 edit(
-                    "resourceInputs[\"awsSecretAccessKey\"] = state?.awsSecretAccessKey ? pulumi.secret(state.awsSecretAccessKey) : undefined;",
-                    "resourceInputs[\"awsSecretAccessKey\"] = state?.awsSecretAccessKey;",
+                    "resourceInputs[\"issuedSecret\"] = state?.issuedSecret ? pulumi.secret(state.issuedSecret) : undefined;",
+                    "resourceInputs[\"issuedSecret\"] = state?.issuedSecret;",
                 ),
                 edit(
-                    "resourceInputs[\"secret\"] = state?.secret ? pulumi.secret(state.secret) : undefined;",
-                    "resourceInputs[\"secret\"] = state?.secret;",
+                    "resourceInputs[\"token\"] = state?.token ? pulumi.secret(state.token) : undefined;",
+                    "resourceInputs[\"token\"] = state?.token;",
                 ),
             ],
         ),
@@ -301,12 +297,12 @@ fn python_stock() -> Edits {
             "pulumi_busbar/virtual_key.py".to_string(),
             vec![
                 edit(
-                    "\n        __props__.__dict__[\"aws_secret_access_key\"] = None if aws_secret_access_key is None else pulumi.Output.secret(aws_secret_access_key)\n",
-                    "\n        __props__.__dict__[\"aws_secret_access_key\"] = aws_secret_access_key\n",
+                    "\n        __props__.__dict__[\"issued_secret\"] = None if issued_secret is None else pulumi.Output.secret(issued_secret)\n",
+                    "\n        __props__.__dict__[\"issued_secret\"] = issued_secret\n",
                 ),
                 edit(
-                    "\n        __props__.__dict__[\"secret\"] = None if secret is None else pulumi.Output.secret(secret)\n",
-                    "\n        __props__.__dict__[\"secret\"] = secret\n",
+                    "\n        __props__.__dict__[\"token\"] = None if token is None else pulumi.Output.secret(token)\n",
+                    "\n        __props__.__dict__[\"token\"] = token\n",
                 ),
             ],
         ),

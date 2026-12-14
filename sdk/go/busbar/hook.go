@@ -13,7 +13,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-// A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
+// A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). Creating a hook requires the getHooks and postHooks admin verbs. The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
 //
 // ## Example Usage
 //
@@ -44,7 +44,7 @@ import (
 //				Kind:      pulumi.String("gate"),
 //				Module:    pulumi.String("my-installed-ranker"),
 //				Prompt:    pulumi.String("ro"),
-//				TimeoutMs: pulumi.Int(100),
+//				TimeoutMs: pulumi.Float64(100),
 //				Priority:  pulumi.Int(10),
 //				OnError:   pulumi.String("weighted"),
 //				Settings:  pulumi.String(json0),
@@ -72,7 +72,7 @@ type Hook struct {
 
 	// Whether this hook is the default for its stage. Defaults to false.
 	Default pulumi.BoolOutput `pulumi:"default"`
-	// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 	Global pulumi.BoolOutput `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringOutput `pulumi:"kind"`
@@ -88,7 +88,7 @@ type Hook struct {
 	Phase pulumi.StringArrayOutput `pulumi:"phase"`
 	// Ordering priority within a stage. Defaults to 0.
 	Priority pulumi.IntOutput `pulumi:"priority"`
-	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+	// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 	Prompt pulumi.StringOutput `pulumi:"prompt"`
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
 	Settings pulumi.StringPtrOutput `pulumi:"settings"`
@@ -97,8 +97,8 @@ type Hook struct {
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
 	Socket pulumi.StringPtrOutput `pulumi:"socket"`
 	// Per-call timeout in milliseconds. Defaults to 1.
-	TimeoutMs pulumi.IntOutput `pulumi:"timeoutMs"`
-	// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+	TimeoutMs pulumi.Float64Output `pulumi:"timeoutMs"`
+	// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 	User pulumi.StringOutput `pulumi:"user"`
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
@@ -168,7 +168,7 @@ func GetHook(ctx *pulumi.Context,
 type hookState struct {
 	// Whether this hook is the default for its stage. Defaults to false.
 	Default *bool `pulumi:"default"`
-	// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 	Global *bool `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind *string `pulumi:"kind"`
@@ -184,7 +184,7 @@ type hookState struct {
 	Phase []string `pulumi:"phase"`
 	// Ordering priority within a stage. Defaults to 0.
 	Priority *int `pulumi:"priority"`
-	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+	// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 	Prompt *string `pulumi:"prompt"`
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
 	Settings *string `pulumi:"settings"`
@@ -193,8 +193,8 @@ type hookState struct {
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
 	Socket *string `pulumi:"socket"`
 	// Per-call timeout in milliseconds. Defaults to 1.
-	TimeoutMs *int `pulumi:"timeoutMs"`
-	// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+	TimeoutMs *float64 `pulumi:"timeoutMs"`
+	// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 	User *string `pulumi:"user"`
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
@@ -205,7 +205,7 @@ type hookState struct {
 type HookState struct {
 	// Whether this hook is the default for its stage. Defaults to false.
 	Default pulumi.BoolPtrInput
-	// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 	Global pulumi.BoolPtrInput
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringPtrInput
@@ -221,7 +221,7 @@ type HookState struct {
 	Phase pulumi.StringArrayInput
 	// Ordering priority within a stage. Defaults to 0.
 	Priority pulumi.IntPtrInput
-	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+	// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 	Prompt pulumi.StringPtrInput
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
 	Settings pulumi.StringPtrInput
@@ -230,8 +230,8 @@ type HookState struct {
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
 	Socket pulumi.StringPtrInput
 	// Per-call timeout in milliseconds. Defaults to 1.
-	TimeoutMs pulumi.IntPtrInput
-	// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+	TimeoutMs pulumi.Float64PtrInput
+	// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 	User pulumi.StringPtrInput
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
@@ -246,7 +246,7 @@ func (HookState) ElementType() reflect.Type {
 type hookArgs struct {
 	// Whether this hook is the default for its stage. Defaults to false.
 	Default *bool `pulumi:"default"`
-	// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 	Global *bool `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind string `pulumi:"kind"`
@@ -262,7 +262,7 @@ type hookArgs struct {
 	Phase []string `pulumi:"phase"`
 	// Ordering priority within a stage. Defaults to 0.
 	Priority *int `pulumi:"priority"`
-	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+	// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 	Prompt *string `pulumi:"prompt"`
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
 	Settings *string `pulumi:"settings"`
@@ -271,8 +271,8 @@ type hookArgs struct {
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
 	Socket *string `pulumi:"socket"`
 	// Per-call timeout in milliseconds. Defaults to 1.
-	TimeoutMs *int `pulumi:"timeoutMs"`
-	// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+	TimeoutMs *float64 `pulumi:"timeoutMs"`
+	// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 	User *string `pulumi:"user"`
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
@@ -284,7 +284,7 @@ type hookArgs struct {
 type HookArgs struct {
 	// Whether this hook is the default for its stage. Defaults to false.
 	Default pulumi.BoolPtrInput
-	// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 	Global pulumi.BoolPtrInput
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringInput
@@ -300,7 +300,7 @@ type HookArgs struct {
 	Phase pulumi.StringArrayInput
 	// Ordering priority within a stage. Defaults to 0.
 	Priority pulumi.IntPtrInput
-	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+	// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 	Prompt pulumi.StringPtrInput
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
 	Settings pulumi.StringPtrInput
@@ -309,8 +309,8 @@ type HookArgs struct {
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
 	Socket pulumi.StringPtrInput
 	// Per-call timeout in milliseconds. Defaults to 1.
-	TimeoutMs pulumi.IntPtrInput
-	// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+	TimeoutMs pulumi.Float64PtrInput
+	// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 	User pulumi.StringPtrInput
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
@@ -410,7 +410,7 @@ func (o HookOutput) Default() pulumi.BoolOutput {
 	return o.ApplyT(func(v *Hook) pulumi.BoolOutput { return v.Default }).(pulumi.BoolOutput)
 }
 
-// Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
 func (o HookOutput) Global() pulumi.BoolOutput {
 	return o.ApplyT(func(v *Hook) pulumi.BoolOutput { return v.Global }).(pulumi.BoolOutput)
 }
@@ -450,7 +450,7 @@ func (o HookOutput) Priority() pulumi.IntOutput {
 	return o.ApplyT(func(v *Hook) pulumi.IntOutput { return v.Priority }).(pulumi.IntOutput)
 }
 
-// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+// Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
 func (o HookOutput) Prompt() pulumi.StringOutput {
 	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.Prompt }).(pulumi.StringOutput)
 }
@@ -468,11 +468,11 @@ func (o HookOutput) Socket() pulumi.StringPtrOutput {
 }
 
 // Per-call timeout in milliseconds. Defaults to 1.
-func (o HookOutput) TimeoutMs() pulumi.IntOutput {
-	return o.ApplyT(func(v *Hook) pulumi.IntOutput { return v.TimeoutMs }).(pulumi.IntOutput)
+func (o HookOutput) TimeoutMs() pulumi.Float64Output {
+	return o.ApplyT(func(v *Hook) pulumi.Float64Output { return v.TimeoutMs }).(pulumi.Float64Output)
 }
 
-// Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+// Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
 func (o HookOutput) User() pulumi.StringOutput {
 	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.User }).(pulumi.StringOutput)
 }

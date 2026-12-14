@@ -20,55 +20,47 @@ __all__ = ['VirtualKeyArgs', 'VirtualKey']
 class VirtualKeyArgs:
     def __init__(__self__, *,
                  allowed_pools: pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]] = None,
-                 budget_period: pulumi.Input[Optional[_builtins.str]] = None,
-                 issue_aws_credential: pulumi.Input[Optional[_builtins.bool]] = None,
-                 max_budget_cents: pulumi.Input[Optional[_builtins.int]] = None,
-                 name: pulumi.Input[Optional[_builtins.str]] = None,
-                 rpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
-                 tpm_limit: pulumi.Input[Optional[_builtins.int]] = None):
+                 enabled: pulumi.Input[Optional[_builtins.bool]] = None,
+                 expires_at: pulumi.Input[Optional[_builtins.int]] = None,
+                 expires_in: pulumi.Input[Optional[_builtins.str]] = None,
+                 group: pulumi.Input[Optional[_builtins.str]] = None,
+                 issue: pulumi.Input[Optional[_builtins.str]] = None,
+                 labels: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]] = None,
+                 name: pulumi.Input[Optional[_builtins.str]] = None):
         """
         The set of arguments for constructing a VirtualKey resource.
 
-        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
-        :param pulumi.Input[_builtins.str] budget_period: Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        :param pulumi.Input[_builtins.bool] issue_aws_credential: When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-        :param pulumi.Input[_builtins.int] max_budget_cents: Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+        :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.int] rpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        :param pulumi.Input[_builtins.int] tpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
         """
         if allowed_pools is not None:
             pulumi.set(__self__, "allowed_pools", allowed_pools)
-        if budget_period is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""budget_period is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if budget_period is not None:
-            pulumi.set(__self__, "budget_period", budget_period)
-        if issue_aws_credential is not None:
-            pulumi.set(__self__, "issue_aws_credential", issue_aws_credential)
-        if max_budget_cents is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""max_budget_cents is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if max_budget_cents is not None:
-            pulumi.set(__self__, "max_budget_cents", max_budget_cents)
+        if enabled is not None:
+            pulumi.set(__self__, "enabled", enabled)
+        if expires_at is not None:
+            pulumi.set(__self__, "expires_at", expires_at)
+        if expires_in is not None:
+            pulumi.set(__self__, "expires_in", expires_in)
+        if group is not None:
+            pulumi.set(__self__, "group", group)
+        if issue is not None:
+            pulumi.set(__self__, "issue", issue)
+        if labels is not None:
+            pulumi.set(__self__, "labels", labels)
         if name is not None:
             pulumi.set(__self__, "name", name)
-        if rpm_limit is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""rpm_limit is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if rpm_limit is not None:
-            pulumi.set(__self__, "rpm_limit", rpm_limit)
-        if tpm_limit is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""tpm_limit is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if tpm_limit is not None:
-            pulumi.set(__self__, "tpm_limit", tpm_limit)
 
     @_builtins.property
     @pulumi.getter(name="allowedPools")
     def allowed_pools(self) -> pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]]:
         """
-        Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+        Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "allowed_pools")
 
@@ -77,42 +69,76 @@ class VirtualKeyArgs:
         pulumi.set(self, "allowed_pools", value)
 
     @_builtins.property
-    @pulumi.getter(name="budgetPeriod")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def budget_period(self) -> pulumi.Input[Optional[_builtins.str]]:
+    @pulumi.getter
+    def enabled(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Unsupported since busbar 1.5; configure budget windows on gateway groups.
+        Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         """
-        return pulumi.get(self, "budget_period")
+        return pulumi.get(self, "enabled")
 
-    @budget_period.setter
-    def budget_period(self, value: pulumi.Input[Optional[_builtins.str]]):
-        pulumi.set(self, "budget_period", value)
-
-    @_builtins.property
-    @pulumi.getter(name="issueAwsCredential")
-    def issue_aws_credential(self) -> pulumi.Input[Optional[_builtins.bool]]:
-        """
-        When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-        """
-        return pulumi.get(self, "issue_aws_credential")
-
-    @issue_aws_credential.setter
-    def issue_aws_credential(self, value: pulumi.Input[Optional[_builtins.bool]]):
-        pulumi.set(self, "issue_aws_credential", value)
+    @enabled.setter
+    def enabled(self, value: pulumi.Input[Optional[_builtins.bool]]):
+        pulumi.set(self, "enabled", value)
 
     @_builtins.property
-    @pulumi.getter(name="maxBudgetCents")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def max_budget_cents(self) -> pulumi.Input[Optional[_builtins.int]]:
+    @pulumi.getter(name="expiresAt")
+    def expires_at(self) -> pulumi.Input[Optional[_builtins.int]]:
         """
-        Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
         """
-        return pulumi.get(self, "max_budget_cents")
+        return pulumi.get(self, "expires_at")
 
-    @max_budget_cents.setter
-    def max_budget_cents(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "max_budget_cents", value)
+    @expires_at.setter
+    def expires_at(self, value: pulumi.Input[Optional[_builtins.int]]):
+        pulumi.set(self, "expires_at", value)
+
+    @_builtins.property
+    @pulumi.getter(name="expiresIn")
+    def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        """
+        return pulumi.get(self, "expires_in")
+
+    @expires_in.setter
+    def expires_in(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "expires_in", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def group(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        """
+        return pulumi.get(self, "group")
+
+    @group.setter
+    def group(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "group", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def issue(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        """
+        return pulumi.get(self, "issue")
+
+    @issue.setter
+    def issue(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "issue", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def labels(self) -> pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]]:
+        """
+        Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+        """
+        return pulumi.get(self, "labels")
+
+    @labels.setter
+    def labels(self, value: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]]):
+        pulumi.set(self, "labels", value)
 
     @_builtins.property
     @pulumi.getter
@@ -126,106 +152,72 @@ class VirtualKeyArgs:
     def name(self, value: pulumi.Input[Optional[_builtins.str]]):
         pulumi.set(self, "name", value)
 
-    @_builtins.property
-    @pulumi.getter(name="rpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def rpm_limit(self) -> pulumi.Input[Optional[_builtins.int]]:
-        """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        """
-        return pulumi.get(self, "rpm_limit")
-
-    @rpm_limit.setter
-    def rpm_limit(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "rpm_limit", value)
-
-    @_builtins.property
-    @pulumi.getter(name="tpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def tpm_limit(self) -> pulumi.Input[Optional[_builtins.int]]:
-        """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        """
-        return pulumi.get(self, "tpm_limit")
-
-    @tpm_limit.setter
-    def tpm_limit(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "tpm_limit", value)
-
 
 @pulumi.input_type
 class _VirtualKeyState:
     def __init__(__self__, *,
                  allowed_pools: pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]] = None,
-                 aws_access_key_id: pulumi.Input[Optional[_builtins.str]] = None,
-                 aws_secret_access_key: pulumi.Input[Optional[_builtins.str]] = None,
-                 budget_period: pulumi.Input[Optional[_builtins.str]] = None,
                  created_at: pulumi.Input[Optional[_builtins.int]] = None,
                  enabled: pulumi.Input[Optional[_builtins.bool]] = None,
-                 issue_aws_credential: pulumi.Input[Optional[_builtins.bool]] = None,
-                 max_budget_cents: pulumi.Input[Optional[_builtins.int]] = None,
+                 expires_at: pulumi.Input[Optional[_builtins.int]] = None,
+                 expires_in: pulumi.Input[Optional[_builtins.str]] = None,
+                 group: pulumi.Input[Optional[_builtins.str]] = None,
+                 issue: pulumi.Input[Optional[_builtins.str]] = None,
+                 issued_public_id: pulumi.Input[Optional[_builtins.str]] = None,
+                 issued_secret: pulumi.Input[Optional[_builtins.str]] = None,
+                 labels: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]] = None,
                  name: pulumi.Input[Optional[_builtins.str]] = None,
-                 rpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
-                 secret: pulumi.Input[Optional[_builtins.str]] = None,
-                 tpm_limit: pulumi.Input[Optional[_builtins.int]] = None):
+                 state: pulumi.Input[Optional[_builtins.str]] = None,
+                 token: pulumi.Input[Optional[_builtins.str]] = None):
         """
         Input properties used for looking up and filtering VirtualKey resources.
 
-        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
-        :param pulumi.Input[_builtins.str] aws_access_key_id: AWS-style access key id, when `issue_aws_credential` is true. Returned only at creation.
-        :param pulumi.Input[_builtins.str] aws_secret_access_key: AWS-style secret access key, when `issue_aws_credential` is true. Returned only at creation; stored in state and never re-read.
-        :param pulumi.Input[_builtins.str] budget_period: Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        :param pulumi.Input[_builtins.int] created_at: Epoch seconds the key was minted.
-        :param pulumi.Input[_builtins.bool] enabled: Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
-        :param pulumi.Input[_builtins.bool] issue_aws_credential: When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-        :param pulumi.Input[_builtins.int] max_budget_cents: Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
+        :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+        :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+        :param pulumi.Input[_builtins.str] issued_secret: Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+        :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.int] rpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        :param pulumi.Input[_builtins.str] secret: The signed bearer token. Returned only at creation; stored in state and never re-read.
-        :param pulumi.Input[_builtins.int] tpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
+        :param pulumi.Input[_builtins.str] state: The key's disposition: active, disabled, revoked or expired.
+        :param pulumi.Input[_builtins.str] token: The signed bearer token. Returned only at creation; stored in state and never re-read.
         """
         if allowed_pools is not None:
             pulumi.set(__self__, "allowed_pools", allowed_pools)
-        if aws_access_key_id is not None:
-            pulumi.set(__self__, "aws_access_key_id", aws_access_key_id)
-        if aws_secret_access_key is not None:
-            pulumi.set(__self__, "aws_secret_access_key", aws_secret_access_key)
-        if budget_period is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""budget_period is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if budget_period is not None:
-            pulumi.set(__self__, "budget_period", budget_period)
         if created_at is not None:
             pulumi.set(__self__, "created_at", created_at)
         if enabled is not None:
             pulumi.set(__self__, "enabled", enabled)
-        if issue_aws_credential is not None:
-            pulumi.set(__self__, "issue_aws_credential", issue_aws_credential)
-        if max_budget_cents is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""max_budget_cents is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if max_budget_cents is not None:
-            pulumi.set(__self__, "max_budget_cents", max_budget_cents)
+        if expires_at is not None:
+            pulumi.set(__self__, "expires_at", expires_at)
+        if expires_in is not None:
+            pulumi.set(__self__, "expires_in", expires_in)
+        if group is not None:
+            pulumi.set(__self__, "group", group)
+        if issue is not None:
+            pulumi.set(__self__, "issue", issue)
+        if issued_public_id is not None:
+            pulumi.set(__self__, "issued_public_id", issued_public_id)
+        if issued_secret is not None:
+            pulumi.set(__self__, "issued_secret", issued_secret)
+        if labels is not None:
+            pulumi.set(__self__, "labels", labels)
         if name is not None:
             pulumi.set(__self__, "name", name)
-        if rpm_limit is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""rpm_limit is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if rpm_limit is not None:
-            pulumi.set(__self__, "rpm_limit", rpm_limit)
-        if secret is not None:
-            pulumi.set(__self__, "secret", secret)
-        if tpm_limit is not None:
-            warnings.warn("""Removed by busbar 1.5; configure limits on gateway groups.""", DeprecationWarning)
-            pulumi.log.warn("""tpm_limit is deprecated: Removed by busbar 1.5; configure limits on gateway groups.""")
-        if tpm_limit is not None:
-            pulumi.set(__self__, "tpm_limit", tpm_limit)
+        if state is not None:
+            pulumi.set(__self__, "state", state)
+        if token is not None:
+            pulumi.set(__self__, "token", token)
 
     @_builtins.property
     @pulumi.getter(name="allowedPools")
     def allowed_pools(self) -> pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]]:
         """
-        Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+        Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "allowed_pools")
 
@@ -234,47 +226,10 @@ class _VirtualKeyState:
         pulumi.set(self, "allowed_pools", value)
 
     @_builtins.property
-    @pulumi.getter(name="awsAccessKeyId")
-    def aws_access_key_id(self) -> pulumi.Input[Optional[_builtins.str]]:
-        """
-        AWS-style access key id, when `issue_aws_credential` is true. Returned only at creation.
-        """
-        return pulumi.get(self, "aws_access_key_id")
-
-    @aws_access_key_id.setter
-    def aws_access_key_id(self, value: pulumi.Input[Optional[_builtins.str]]):
-        pulumi.set(self, "aws_access_key_id", value)
-
-    @_builtins.property
-    @pulumi.getter(name="awsSecretAccessKey")
-    def aws_secret_access_key(self) -> pulumi.Input[Optional[_builtins.str]]:
-        """
-        AWS-style secret access key, when `issue_aws_credential` is true. Returned only at creation; stored in state and never re-read.
-        """
-        return pulumi.get(self, "aws_secret_access_key")
-
-    @aws_secret_access_key.setter
-    def aws_secret_access_key(self, value: pulumi.Input[Optional[_builtins.str]]):
-        pulumi.set(self, "aws_secret_access_key", value)
-
-    @_builtins.property
-    @pulumi.getter(name="budgetPeriod")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def budget_period(self) -> pulumi.Input[Optional[_builtins.str]]:
-        """
-        Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        """
-        return pulumi.get(self, "budget_period")
-
-    @budget_period.setter
-    def budget_period(self, value: pulumi.Input[Optional[_builtins.str]]):
-        pulumi.set(self, "budget_period", value)
-
-    @_builtins.property
     @pulumi.getter(name="createdAt")
     def created_at(self) -> pulumi.Input[Optional[_builtins.int]]:
         """
-        Epoch seconds the key was minted.
+        Unix seconds the key was minted.
         """
         return pulumi.get(self, "created_at")
 
@@ -286,7 +241,7 @@ class _VirtualKeyState:
     @pulumi.getter
     def enabled(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+        Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         """
         return pulumi.get(self, "enabled")
 
@@ -295,29 +250,88 @@ class _VirtualKeyState:
         pulumi.set(self, "enabled", value)
 
     @_builtins.property
-    @pulumi.getter(name="issueAwsCredential")
-    def issue_aws_credential(self) -> pulumi.Input[Optional[_builtins.bool]]:
+    @pulumi.getter(name="expiresAt")
+    def expires_at(self) -> pulumi.Input[Optional[_builtins.int]]:
         """
-        When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
+        Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
         """
-        return pulumi.get(self, "issue_aws_credential")
+        return pulumi.get(self, "expires_at")
 
-    @issue_aws_credential.setter
-    def issue_aws_credential(self, value: pulumi.Input[Optional[_builtins.bool]]):
-        pulumi.set(self, "issue_aws_credential", value)
+    @expires_at.setter
+    def expires_at(self, value: pulumi.Input[Optional[_builtins.int]]):
+        pulumi.set(self, "expires_at", value)
 
     @_builtins.property
-    @pulumi.getter(name="maxBudgetCents")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def max_budget_cents(self) -> pulumi.Input[Optional[_builtins.int]]:
+    @pulumi.getter(name="expiresIn")
+    def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         """
-        return pulumi.get(self, "max_budget_cents")
+        return pulumi.get(self, "expires_in")
 
-    @max_budget_cents.setter
-    def max_budget_cents(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "max_budget_cents", value)
+    @expires_in.setter
+    def expires_in(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "expires_in", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def group(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        """
+        return pulumi.get(self, "group")
+
+    @group.setter
+    def group(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "group", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def issue(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        """
+        return pulumi.get(self, "issue")
+
+    @issue.setter
+    def issue(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "issue", value)
+
+    @_builtins.property
+    @pulumi.getter(name="issuedPublicId")
+    def issued_public_id(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+        """
+        return pulumi.get(self, "issued_public_id")
+
+    @issued_public_id.setter
+    def issued_public_id(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "issued_public_id", value)
+
+    @_builtins.property
+    @pulumi.getter(name="issuedSecret")
+    def issued_secret(self) -> pulumi.Input[Optional[_builtins.str]]:
+        """
+        Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+        """
+        return pulumi.get(self, "issued_secret")
+
+    @issued_secret.setter
+    def issued_secret(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "issued_secret", value)
+
+    @_builtins.property
+    @pulumi.getter
+    def labels(self) -> pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]]:
+        """
+        Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+        """
+        return pulumi.get(self, "labels")
+
+    @labels.setter
+    def labels(self, value: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]]):
+        pulumi.set(self, "labels", value)
 
     @_builtins.property
     @pulumi.getter
@@ -332,42 +346,28 @@ class _VirtualKeyState:
         pulumi.set(self, "name", value)
 
     @_builtins.property
-    @pulumi.getter(name="rpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def rpm_limit(self) -> pulumi.Input[Optional[_builtins.int]]:
+    @pulumi.getter
+    def state(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
+        The key's disposition: active, disabled, revoked or expired.
         """
-        return pulumi.get(self, "rpm_limit")
+        return pulumi.get(self, "state")
 
-    @rpm_limit.setter
-    def rpm_limit(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "rpm_limit", value)
+    @state.setter
+    def state(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "state", value)
 
     @_builtins.property
     @pulumi.getter
-    def secret(self) -> pulumi.Input[Optional[_builtins.str]]:
+    def token(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
         The signed bearer token. Returned only at creation; stored in state and never re-read.
         """
-        return pulumi.get(self, "secret")
+        return pulumi.get(self, "token")
 
-    @secret.setter
-    def secret(self, value: pulumi.Input[Optional[_builtins.str]]):
-        pulumi.set(self, "secret", value)
-
-    @_builtins.property
-    @pulumi.getter(name="tpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def tpm_limit(self) -> pulumi.Input[Optional[_builtins.int]]:
-        """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        """
-        return pulumi.get(self, "tpm_limit")
-
-    @tpm_limit.setter
-    def tpm_limit(self, value: pulumi.Input[Optional[_builtins.int]]):
-        pulumi.set(self, "tpm_limit", value)
+    @token.setter
+    def token(self, value: pulumi.Input[Optional[_builtins.str]]):
+        pulumi.set(self, "token", value)
 
 
 @pulumi.type_token("busbar:index/virtualKey:VirtualKey")
@@ -377,15 +377,16 @@ class VirtualKey(pulumi.CustomResource):
                  resource_name: str,
                  opts: Optional[pulumi.ResourceOptions] = None,
                  allowed_pools: pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]] = None,
-                 budget_period: pulumi.Input[Optional[_builtins.str]] = None,
-                 issue_aws_credential: pulumi.Input[Optional[_builtins.bool]] = None,
-                 max_budget_cents: pulumi.Input[Optional[_builtins.int]] = None,
+                 enabled: pulumi.Input[Optional[_builtins.bool]] = None,
+                 expires_at: pulumi.Input[Optional[_builtins.int]] = None,
+                 expires_in: pulumi.Input[Optional[_builtins.str]] = None,
+                 group: pulumi.Input[Optional[_builtins.str]] = None,
+                 issue: pulumi.Input[Optional[_builtins.str]] = None,
+                 labels: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]] = None,
                  name: pulumi.Input[Optional[_builtins.str]] = None,
-                 rpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
-                 tpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
                  __props__=None):
         """
-        A signed, expiring busbar virtual key scoped to pools. The bearer token is returned once at creation and stored as a sensitive value. Budget and rate limits belong to gateway groups in busbar 1.5 and later; legacy key limit attributes are rejected.
+        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
 
         ## Example Usage
 
@@ -393,20 +394,23 @@ class VirtualKey(pulumi.CustomResource):
         import pulumi
         import pulumi_busbar as busbar
 
-        # Mint a signed key scoped to the smart pool. Budget and rate limits live on
-        # gateway groups in busbar 1.5 and later, never on individual keys.
+        # Mint a signed key for the smart pool, bound to the engineering group. A key is
+        # pure identity: budgets and rate limits live on the group it binds to. Access is
+        # deny by default: the key reaches only the pools in allowed_pools.
         app = busbar.VirtualKey("app",
             name="checkout-service",
-            allowed_pools=["smart"])
-        pulumi.export("appKeySecret", app.secret)
+            group="engineering",
+            allowed_pools=["smart"],
+            expires_in="90d")
+        pulumi.export("appKeyToken", app.token)
         ```
 
         ## Import
 
         The `pulumi import` command can be used, for example:
 
-        Virtual keys are imported by their server-assigned id (the plaintext secret
-        cannot be recovered — it is create-only — and stays null after import).
+        Virtual keys are imported by their server-assigned id (the signed token and any
+        issued secret cannot be recovered; they are create-only and stay null after import).
 
         ```sh
         $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -415,13 +419,14 @@ class VirtualKey(pulumi.CustomResource):
 
         :param str resource_name: The name of the resource.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
-        :param pulumi.Input[_builtins.str] budget_period: Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        :param pulumi.Input[_builtins.bool] issue_aws_credential: When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-        :param pulumi.Input[_builtins.int] max_budget_cents: Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+        :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.int] rpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        :param pulumi.Input[_builtins.int] tpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
         """
         ...
     @overload
@@ -430,7 +435,7 @@ class VirtualKey(pulumi.CustomResource):
                  args: Optional[VirtualKeyArgs] = None,
                  opts: Optional[pulumi.ResourceOptions] = None):
         """
-        A signed, expiring busbar virtual key scoped to pools. The bearer token is returned once at creation and stored as a sensitive value. Budget and rate limits belong to gateway groups in busbar 1.5 and later; legacy key limit attributes are rejected.
+        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
 
         ## Example Usage
 
@@ -438,20 +443,23 @@ class VirtualKey(pulumi.CustomResource):
         import pulumi
         import pulumi_busbar as busbar
 
-        # Mint a signed key scoped to the smart pool. Budget and rate limits live on
-        # gateway groups in busbar 1.5 and later, never on individual keys.
+        # Mint a signed key for the smart pool, bound to the engineering group. A key is
+        # pure identity: budgets and rate limits live on the group it binds to. Access is
+        # deny by default: the key reaches only the pools in allowed_pools.
         app = busbar.VirtualKey("app",
             name="checkout-service",
-            allowed_pools=["smart"])
-        pulumi.export("appKeySecret", app.secret)
+            group="engineering",
+            allowed_pools=["smart"],
+            expires_in="90d")
+        pulumi.export("appKeyToken", app.token)
         ```
 
         ## Import
 
         The `pulumi import` command can be used, for example:
 
-        Virtual keys are imported by their server-assigned id (the plaintext secret
-        cannot be recovered — it is create-only — and stays null after import).
+        Virtual keys are imported by their server-assigned id (the signed token and any
+        issued secret cannot be recovered; they are create-only and stay null after import).
 
         ```sh
         $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -474,12 +482,13 @@ class VirtualKey(pulumi.CustomResource):
                  resource_name: str,
                  opts: Optional[pulumi.ResourceOptions] = None,
                  allowed_pools: pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]] = None,
-                 budget_period: pulumi.Input[Optional[_builtins.str]] = None,
-                 issue_aws_credential: pulumi.Input[Optional[_builtins.bool]] = None,
-                 max_budget_cents: pulumi.Input[Optional[_builtins.int]] = None,
+                 enabled: pulumi.Input[Optional[_builtins.bool]] = None,
+                 expires_at: pulumi.Input[Optional[_builtins.int]] = None,
+                 expires_in: pulumi.Input[Optional[_builtins.str]] = None,
+                 group: pulumi.Input[Optional[_builtins.str]] = None,
+                 issue: pulumi.Input[Optional[_builtins.str]] = None,
+                 labels: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]] = None,
                  name: pulumi.Input[Optional[_builtins.str]] = None,
-                 rpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
-                 tpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
                  __props__=None):
         opts = pulumi.ResourceOptions.merge(_utilities.get_resource_opts_defaults(), opts)
         if not isinstance(opts, pulumi.ResourceOptions):
@@ -490,18 +499,19 @@ class VirtualKey(pulumi.CustomResource):
             __props__ = VirtualKeyArgs.__new__(VirtualKeyArgs)
 
             __props__.__dict__["allowed_pools"] = allowed_pools
-            __props__.__dict__["budget_period"] = budget_period
-            __props__.__dict__["issue_aws_credential"] = issue_aws_credential
-            __props__.__dict__["max_budget_cents"] = max_budget_cents
+            __props__.__dict__["enabled"] = enabled
+            __props__.__dict__["expires_at"] = expires_at
+            __props__.__dict__["expires_in"] = expires_in
+            __props__.__dict__["group"] = group
+            __props__.__dict__["issue"] = issue
+            __props__.__dict__["labels"] = labels
             __props__.__dict__["name"] = name
-            __props__.__dict__["rpm_limit"] = rpm_limit
-            __props__.__dict__["tpm_limit"] = tpm_limit
-            __props__.__dict__["aws_access_key_id"] = None
-            __props__.__dict__["aws_secret_access_key"] = None
             __props__.__dict__["created_at"] = None
-            __props__.__dict__["enabled"] = None
-            __props__.__dict__["secret"] = None
-        secret_opts = pulumi.ResourceOptions(additional_secret_outputs=["awsSecretAccessKey", "secret"])
+            __props__.__dict__["issued_public_id"] = None
+            __props__.__dict__["issued_secret"] = None
+            __props__.__dict__["state"] = None
+            __props__.__dict__["token"] = None
+        secret_opts = pulumi.ResourceOptions(additional_secret_outputs=["issuedSecret", "token"])
         opts = pulumi.ResourceOptions.merge(opts, secret_opts)
         super(VirtualKey, __self__).__init__(
             'busbar:index/virtualKey:VirtualKey',
@@ -514,17 +524,18 @@ class VirtualKey(pulumi.CustomResource):
             id: pulumi.Input[str],
             opts: Optional[pulumi.ResourceOptions] = None,
             allowed_pools: pulumi.Input[Optional[Sequence[pulumi.Input[_builtins.str]]]] = None,
-            aws_access_key_id: pulumi.Input[Optional[_builtins.str]] = None,
-            aws_secret_access_key: pulumi.Input[Optional[_builtins.str]] = None,
-            budget_period: pulumi.Input[Optional[_builtins.str]] = None,
             created_at: pulumi.Input[Optional[_builtins.int]] = None,
             enabled: pulumi.Input[Optional[_builtins.bool]] = None,
-            issue_aws_credential: pulumi.Input[Optional[_builtins.bool]] = None,
-            max_budget_cents: pulumi.Input[Optional[_builtins.int]] = None,
+            expires_at: pulumi.Input[Optional[_builtins.int]] = None,
+            expires_in: pulumi.Input[Optional[_builtins.str]] = None,
+            group: pulumi.Input[Optional[_builtins.str]] = None,
+            issue: pulumi.Input[Optional[_builtins.str]] = None,
+            issued_public_id: pulumi.Input[Optional[_builtins.str]] = None,
+            issued_secret: pulumi.Input[Optional[_builtins.str]] = None,
+            labels: pulumi.Input[Optional[Mapping[str, pulumi.Input[_builtins.str]]]] = None,
             name: pulumi.Input[Optional[_builtins.str]] = None,
-            rpm_limit: pulumi.Input[Optional[_builtins.int]] = None,
-            secret: pulumi.Input[Optional[_builtins.str]] = None,
-            tpm_limit: pulumi.Input[Optional[_builtins.int]] = None) -> 'VirtualKey':
+            state: pulumi.Input[Optional[_builtins.str]] = None,
+            token: pulumi.Input[Optional[_builtins.str]] = None) -> 'VirtualKey':
         """
         Get an existing VirtualKey resource's state with the given name, id, and optional extra
         properties used to qualify the lookup.
@@ -532,75 +543,52 @@ class VirtualKey(pulumi.CustomResource):
         :param str resource_name: The unique name of the resulting resource.
         :param pulumi.Input[str] id: The unique provider ID of the resource to lookup.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
-        :param pulumi.Input[_builtins.str] aws_access_key_id: AWS-style access key id, when `issue_aws_credential` is true. Returned only at creation.
-        :param pulumi.Input[_builtins.str] aws_secret_access_key: AWS-style secret access key, when `issue_aws_credential` is true. Returned only at creation; stored in state and never re-read.
-        :param pulumi.Input[_builtins.str] budget_period: Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        :param pulumi.Input[_builtins.int] created_at: Epoch seconds the key was minted.
-        :param pulumi.Input[_builtins.bool] enabled: Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
-        :param pulumi.Input[_builtins.bool] issue_aws_credential: When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-        :param pulumi.Input[_builtins.int] max_budget_cents: Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
+        :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+        :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+        :param pulumi.Input[_builtins.str] issued_secret: Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+        :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.int] rpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        :param pulumi.Input[_builtins.str] secret: The signed bearer token. Returned only at creation; stored in state and never re-read.
-        :param pulumi.Input[_builtins.int] tpm_limit: Unsupported since busbar 1.5; configure rate limits on gateway groups.
+        :param pulumi.Input[_builtins.str] state: The key's disposition: active, disabled, revoked or expired.
+        :param pulumi.Input[_builtins.str] token: The signed bearer token. Returned only at creation; stored in state and never re-read.
         """
         opts = pulumi.ResourceOptions.merge(opts, pulumi.ResourceOptions(id=id))
 
         __props__ = _VirtualKeyState.__new__(_VirtualKeyState)
 
         __props__.__dict__["allowed_pools"] = allowed_pools
-        __props__.__dict__["aws_access_key_id"] = aws_access_key_id
-        __props__.__dict__["aws_secret_access_key"] = None if aws_secret_access_key is None else pulumi.Output.secret(aws_secret_access_key)
-        __props__.__dict__["budget_period"] = budget_period
         __props__.__dict__["created_at"] = created_at
         __props__.__dict__["enabled"] = enabled
-        __props__.__dict__["issue_aws_credential"] = issue_aws_credential
-        __props__.__dict__["max_budget_cents"] = max_budget_cents
+        __props__.__dict__["expires_at"] = expires_at
+        __props__.__dict__["expires_in"] = expires_in
+        __props__.__dict__["group"] = group
+        __props__.__dict__["issue"] = issue
+        __props__.__dict__["issued_public_id"] = issued_public_id
+        __props__.__dict__["issued_secret"] = None if issued_secret is None else pulumi.Output.secret(issued_secret)
+        __props__.__dict__["labels"] = labels
         __props__.__dict__["name"] = name
-        __props__.__dict__["rpm_limit"] = rpm_limit
-        __props__.__dict__["secret"] = None if secret is None else pulumi.Output.secret(secret)
-        __props__.__dict__["tpm_limit"] = tpm_limit
+        __props__.__dict__["state"] = state
+        __props__.__dict__["token"] = None if token is None else pulumi.Output.secret(token)
         return VirtualKey(resource_name, opts=opts, __props__=__props__)
 
     @_builtins.property
     @pulumi.getter(name="allowedPools")
     def allowed_pools(self) -> pulumi.Output[Optional[Sequence[_builtins.str]]]:
         """
-        Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+        Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "allowed_pools")
-
-    @_builtins.property
-    @pulumi.getter(name="awsAccessKeyId")
-    def aws_access_key_id(self) -> pulumi.Output[Optional[_builtins.str]]:
-        """
-        AWS-style access key id, when `issue_aws_credential` is true. Returned only at creation.
-        """
-        return pulumi.get(self, "aws_access_key_id")
-
-    @_builtins.property
-    @pulumi.getter(name="awsSecretAccessKey")
-    def aws_secret_access_key(self) -> pulumi.Output[Optional[_builtins.str]]:
-        """
-        AWS-style secret access key, when `issue_aws_credential` is true. Returned only at creation; stored in state and never re-read.
-        """
-        return pulumi.get(self, "aws_secret_access_key")
-
-    @_builtins.property
-    @pulumi.getter(name="budgetPeriod")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def budget_period(self) -> pulumi.Output[_builtins.str]:
-        """
-        Unsupported since busbar 1.5; configure budget windows on gateway groups.
-        """
-        return pulumi.get(self, "budget_period")
 
     @_builtins.property
     @pulumi.getter(name="createdAt")
     def created_at(self) -> pulumi.Output[_builtins.int]:
         """
-        Epoch seconds the key was minted.
+        Unix seconds the key was minted.
         """
         return pulumi.get(self, "created_at")
 
@@ -608,26 +596,65 @@ class VirtualKey(pulumi.CustomResource):
     @pulumi.getter
     def enabled(self) -> pulumi.Output[_builtins.bool]:
         """
-        Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+        Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         """
         return pulumi.get(self, "enabled")
 
     @_builtins.property
-    @pulumi.getter(name="issueAwsCredential")
-    def issue_aws_credential(self) -> pulumi.Output[Optional[_builtins.bool]]:
+    @pulumi.getter(name="expiresAt")
+    def expires_at(self) -> pulumi.Output[_builtins.int]:
         """
-        When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
+        Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
         """
-        return pulumi.get(self, "issue_aws_credential")
+        return pulumi.get(self, "expires_at")
 
     @_builtins.property
-    @pulumi.getter(name="maxBudgetCents")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def max_budget_cents(self) -> pulumi.Output[Optional[_builtins.int]]:
+    @pulumi.getter(name="expiresIn")
+    def expires_in(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
-        Unsupported since busbar 1.5; configure spend limits on gateway groups.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         """
-        return pulumi.get(self, "max_budget_cents")
+        return pulumi.get(self, "expires_in")
+
+    @_builtins.property
+    @pulumi.getter
+    def group(self) -> pulumi.Output[Optional[_builtins.str]]:
+        """
+        The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+        """
+        return pulumi.get(self, "group")
+
+    @_builtins.property
+    @pulumi.getter
+    def issue(self) -> pulumi.Output[Optional[_builtins.str]]:
+        """
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        """
+        return pulumi.get(self, "issue")
+
+    @_builtins.property
+    @pulumi.getter(name="issuedPublicId")
+    def issued_public_id(self) -> pulumi.Output[Optional[_builtins.str]]:
+        """
+        Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+        """
+        return pulumi.get(self, "issued_public_id")
+
+    @_builtins.property
+    @pulumi.getter(name="issuedSecret")
+    def issued_secret(self) -> pulumi.Output[Optional[_builtins.str]]:
+        """
+        Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+        """
+        return pulumi.get(self, "issued_secret")
+
+    @_builtins.property
+    @pulumi.getter
+    def labels(self) -> pulumi.Output[Optional[Mapping[str, _builtins.str]]]:
+        """
+        Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+        """
+        return pulumi.get(self, "labels")
 
     @_builtins.property
     @pulumi.getter
@@ -638,28 +665,18 @@ class VirtualKey(pulumi.CustomResource):
         return pulumi.get(self, "name")
 
     @_builtins.property
-    @pulumi.getter(name="rpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def rpm_limit(self) -> pulumi.Output[Optional[_builtins.int]]:
+    @pulumi.getter
+    def state(self) -> pulumi.Output[_builtins.str]:
         """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
+        The key's disposition: active, disabled, revoked or expired.
         """
-        return pulumi.get(self, "rpm_limit")
+        return pulumi.get(self, "state")
 
     @_builtins.property
     @pulumi.getter
-    def secret(self) -> pulumi.Output[Optional[_builtins.str]]:
+    def token(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
         The signed bearer token. Returned only at creation; stored in state and never re-read.
         """
-        return pulumi.get(self, "secret")
-
-    @_builtins.property
-    @pulumi.getter(name="tpmLimit")
-    @_utilities.deprecated("""Removed by busbar 1.5; configure limits on gateway groups.""")
-    def tpm_limit(self) -> pulumi.Output[Optional[_builtins.int]]:
-        """
-        Unsupported since busbar 1.5; configure rate limits on gateway groups.
-        """
-        return pulumi.get(self, "tpm_limit")
+        return pulumi.get(self, "token")
 

@@ -74,30 +74,30 @@ type budgetMocks struct {
 }
 
 func (m *budgetMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
-	if args.Name == "budgeted" {
+	if args.Name == "grouped" {
 		m.registrations.Add(1)
 		if args.TypeToken != "busbar:index/virtualKey:VirtualKey" {
-			return "", nil, fmt.Errorf("unexpected budgeted resource type %q", args.TypeToken)
+			return "", nil, fmt.Errorf("unexpected virtual key resource type %q", args.TypeToken)
 		}
-		budget, ok := args.Inputs["maxBudgetCents"]
-		if !ok || !budget.IsNumber() || budget.NumberValue() != 123 {
-			return "", nil, fmt.Errorf("maxBudgetCents did not reach the resource registration")
+		group, ok := args.Inputs["group"]
+		if !ok || !group.IsString() || group.StringValue() != "platform" {
+			return "", nil, fmt.Errorf("group did not reach the resource registration")
 		}
 	}
 	return args.Name, args.Inputs, nil
 }
 
-func TestVirtualKeyBudgetSerialization(t *testing.T) {
+func TestVirtualKeyGroupSerialization(t *testing.T) {
 	mocks := &budgetMocks{}
 	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
-		_, err := busbar.NewVirtualKey(ctx, "budgeted", &busbar.VirtualKeyArgs{MaxBudgetCents: pulumi.IntPtr(123)})
+		_, err := busbar.NewVirtualKey(ctx, "grouped", &busbar.VirtualKeyArgs{Group: pulumi.StringPtr("platform")})
 		return err
 	}, pulumi.WithMocks("project", "stack", mocks))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if count := mocks.registrations.Load(); count != 1 {
-		t.Fatalf("got %d budgeted registrations, want 1", count)
+		t.Fatalf("got %d grouped registrations, want 1", count)
 	}
 }
 
@@ -278,15 +278,15 @@ func (readSecretMocks) NewResource(args pulumi.MockResourceArgs) (string, resour
 	}
 	switch args.TypeToken {
 	case "busbar:index/virtualKey:VirtualKey":
-		if err := checkSecret("secret", "vk-bearer"); err != nil {
+		if err := checkSecret("token", "vk-bearer"); err != nil {
 			return "", nil, err
 		}
-		if err := checkSecret("awsSecretAccessKey", "aws-secret"); err != nil {
+		if err := checkSecret("issuedSecret", "issued-secret"); err != nil {
 			return "", nil, err
 		}
 		return args.ID, resource.NewPropertyMapFromMap(map[string]interface{}{
-			"secret":             "vk-bearer",
-			"awsSecretAccessKey": "aws-secret",
+			"token":        "vk-bearer",
+			"issuedSecret": "issued-secret",
 		}), nil
 	case "busbar:index/config:Config":
 		if err := checkSecret("document", `{"config":{}}`); err != nil {
@@ -312,8 +312,8 @@ func TestGetResourcesMarkSecretInputsAndOutputsWithoutMutatingCaller(t *testing.
 		options[0] = pulumi.Protect(true)
 
 		vkState := &busbar.VirtualKeyState{
-			Secret:             pulumi.StringPtr("vk-bearer"),
-			AwsSecretAccessKey: pulumi.StringPtr("aws-secret"),
+			Token:        pulumi.StringPtr("vk-bearer"),
+			IssuedSecret: pulumi.StringPtr("issued-secret"),
 		}
 		origVK := *vkState
 		vk, err := busbar.GetVirtualKey(ctx, "existing-key", pulumi.ID("vk_1"), vkState, options...)
@@ -323,7 +323,7 @@ func TestGetResourcesMarkSecretInputsAndOutputsWithoutMutatingCaller(t *testing.
 		if !reflect.DeepEqual(*vkState, origVK) {
 			return fmt.Errorf("GetVirtualKey mutated caller state")
 		}
-		for _, out := range []pulumi.Output{vk.Secret, vk.AwsSecretAccessKey} {
+		for _, out := range []pulumi.Output{vk.Token, vk.IssuedSecret} {
 			res, err := internals.UnsafeAwaitOutput(context.Background(), out)
 			if err != nil {
 				return err

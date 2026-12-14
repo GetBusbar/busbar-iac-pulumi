@@ -5,7 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as utilities from "./utilities";
 
 /**
- * A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
+ * A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). Creating a hook requires the getHooks and postHooks admin verbs. The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
  *
  * ## Example Usage
  *
@@ -71,7 +71,7 @@ export class Hook extends pulumi.CustomResource {
      */
     declare public readonly default: pulumi.Output<boolean>;
     /**
-     * Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
      */
     declare public readonly global: pulumi.Output<boolean>;
     /**
@@ -103,7 +103,7 @@ export class Hook extends pulumi.CustomResource {
      */
     declare public readonly priority: pulumi.Output<number>;
     /**
-     * Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+     * Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
      */
     declare public readonly prompt: pulumi.Output<string>;
     /**
@@ -121,7 +121,7 @@ export class Hook extends pulumi.CustomResource {
      */
     declare public readonly timeoutMs: pulumi.Output<number>;
     /**
-     * Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+     * Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
      */
     declare public readonly user: pulumi.Output<string>;
     /**
@@ -199,7 +199,7 @@ export interface HookState {
      */
     default?: pulumi.Input<boolean | undefined>;
     /**
-     * Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
      */
     global?: pulumi.Input<boolean | undefined>;
     /**
@@ -231,7 +231,7 @@ export interface HookState {
      */
     priority?: pulumi.Input<number | undefined>;
     /**
-     * Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+     * Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
      */
     prompt?: pulumi.Input<string | undefined>;
     /**
@@ -249,7 +249,7 @@ export interface HookState {
      */
     timeoutMs?: pulumi.Input<number | undefined>;
     /**
-     * Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+     * Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
      */
     user?: pulumi.Input<string | undefined>;
     /**
@@ -269,7 +269,7 @@ export interface HookArgs {
      */
     default?: pulumi.Input<boolean | undefined>;
     /**
-     * Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
      */
     global?: pulumi.Input<boolean | undefined>;
     /**
@@ -301,7 +301,7 @@ export interface HookArgs {
      */
     priority?: pulumi.Input<number | undefined>;
     /**
-     * Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+     * Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
      */
     prompt?: pulumi.Input<string | undefined>;
     /**
@@ -319,7 +319,7 @@ export interface HookArgs {
      */
     timeoutMs?: pulumi.Input<number | undefined>;
     /**
-     * Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+     * Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
      */
     user?: pulumi.Input<string | undefined>;
     /**

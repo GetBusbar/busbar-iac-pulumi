@@ -12,7 +12,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-// A signed, expiring busbar virtual key scoped to pools. The bearer token is returned once at creation and stored as a sensitive value. Budget and rate limits belong to gateway groups in busbar 1.5 and later; legacy key limit attributes are rejected.
+// A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
 //
 // ## Example Usage
 //
@@ -28,18 +28,21 @@ import (
 //
 //	func main() {
 //		pulumi.Run(func(ctx *pulumi.Context) error {
-//			// Mint a signed key scoped to the smart pool. Budget and rate limits live on
-//			// gateway groups in busbar 1.5 and later, never on individual keys.
+//			// Mint a signed key for the smart pool, bound to the engineering group. A key is
+//			// pure identity: budgets and rate limits live on the group it binds to. Access is
+//			// deny by default: the key reaches only the pools in allowed_pools.
 //			app, err := busbar.NewVirtualKey(ctx, "app", &busbar.VirtualKeyArgs{
-//				Name: pulumi.String("checkout-service"),
+//				Name:  pulumi.String("checkout-service"),
+//				Group: pulumi.String("engineering"),
 //				AllowedPools: pulumi.StringArray{
 //					pulumi.String("smart"),
 //				},
+//				ExpiresIn: pulumi.String("90d"),
 //			})
 //			if err != nil {
 //				return err
 //			}
-//			ctx.Export("appKeySecret", app.Secret)
+//			ctx.Export("appKeyToken", app.Token)
 //			return nil
 //		})
 //	}
@@ -50,8 +53,8 @@ import (
 //
 // The `pulumi import` command can be used, for example:
 //
-// Virtual keys are imported by their server-assigned id (the plaintext secret
-// cannot be recovered — it is create-only — and stays null after import).
+// Virtual keys are imported by their server-assigned id (the signed token and any
+// issued secret cannot be recovered; they are create-only and stay null after import).
 //
 // ```sh
 // $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -59,38 +62,32 @@ import (
 type VirtualKey struct {
 	pulumi.CustomResourceState
 
-	// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+	// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 	AllowedPools pulumi.StringArrayOutput `pulumi:"allowedPools"`
-	// AWS-style access key id, when `issueAwsCredential` is true. Returned only at creation.
-	AwsAccessKeyId pulumi.StringPtrOutput `pulumi:"awsAccessKeyId"`
-	// AWS-style secret access key, when `issueAwsCredential` is true. Returned only at creation; stored in state and never re-read.
-	AwsSecretAccessKey pulumi.StringPtrOutput `pulumi:"awsSecretAccessKey"`
-	// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	BudgetPeriod pulumi.StringOutput `pulumi:"budgetPeriod"`
-	// Epoch seconds the key was minted.
+	// Unix seconds the key was minted.
 	CreatedAt pulumi.IntOutput `pulumi:"createdAt"`
-	// Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+	// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
 	Enabled pulumi.BoolOutput `pulumi:"enabled"`
-	// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-	IssueAwsCredential pulumi.BoolPtrOutput `pulumi:"issueAwsCredential"`
-	// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	MaxBudgetCents pulumi.IntPtrOutput `pulumi:"maxBudgetCents"`
+	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+	ExpiresAt pulumi.IntOutput `pulumi:"expiresAt"`
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	ExpiresIn pulumi.StringPtrOutput `pulumi:"expiresIn"`
+	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+	Group pulumi.StringPtrOutput `pulumi:"group"`
+	// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+	Issue pulumi.StringPtrOutput `pulumi:"issue"`
+	// Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+	IssuedPublicId pulumi.StringPtrOutput `pulumi:"issuedPublicId"`
+	// Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+	IssuedSecret pulumi.StringPtrOutput `pulumi:"issuedSecret"`
+	// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+	Labels pulumi.StringMapOutput `pulumi:"labels"`
 	// Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
 	Name pulumi.StringOutput `pulumi:"name"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	RpmLimit pulumi.IntPtrOutput `pulumi:"rpmLimit"`
+	// The key's disposition: active, disabled, revoked or expired.
+	State pulumi.StringOutput `pulumi:"state"`
 	// The signed bearer token. Returned only at creation; stored in state and never re-read.
-	Secret pulumi.StringPtrOutput `pulumi:"secret"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	TpmLimit pulumi.IntPtrOutput `pulumi:"tpmLimit"`
+	Token pulumi.StringPtrOutput `pulumi:"token"`
 }
 
 // NewVirtualKey registers a new resource with the given unique name, arguments, and options.
@@ -101,8 +98,8 @@ func NewVirtualKey(ctx *pulumi.Context,
 	}
 
 	secrets := pulumi.AdditionalSecretOutputs([]string{
-		"awsSecretAccessKey",
-		"secret",
+		"issuedSecret",
+		"token",
 	})
 	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
@@ -121,16 +118,16 @@ func GetVirtualKey(ctx *pulumi.Context,
 	if state != nil {
 		stateCopy := *state
 		state = &stateCopy
-		if state.AwsSecretAccessKey != nil {
-			state.AwsSecretAccessKey = pulumi.ToSecret(state.AwsSecretAccessKey).(pulumi.StringPtrInput)
+		if state.IssuedSecret != nil {
+			state.IssuedSecret = pulumi.ToSecret(state.IssuedSecret).(pulumi.StringPtrInput)
 		}
-		if state.Secret != nil {
-			state.Secret = pulumi.ToSecret(state.Secret).(pulumi.StringPtrInput)
+		if state.Token != nil {
+			state.Token = pulumi.ToSecret(state.Token).(pulumi.StringPtrInput)
 		}
 	}
 	secrets := pulumi.AdditionalSecretOutputs([]string{
-		"awsSecretAccessKey",
-		"secret",
+		"issuedSecret",
+		"token",
 	})
 	opts = append(opts[:len(opts):len(opts)], secrets)
 	opts = internal.PkgResourceDefaultOpts(opts)
@@ -139,80 +136,68 @@ func GetVirtualKey(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
-	resource.AwsSecretAccessKey = pulumi.ToSecret(resource.AwsSecretAccessKey).(pulumi.StringPtrOutput)
-	resource.Secret = pulumi.ToSecret(resource.Secret).(pulumi.StringPtrOutput)
+	resource.IssuedSecret = pulumi.ToSecret(resource.IssuedSecret).(pulumi.StringPtrOutput)
+	resource.Token = pulumi.ToSecret(resource.Token).(pulumi.StringPtrOutput)
 	return &resource, nil
 }
 
 // Input properties used for looking up and filtering VirtualKey resources.
 type virtualKeyState struct {
-	// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+	// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 	AllowedPools []string `pulumi:"allowedPools"`
-	// AWS-style access key id, when `issueAwsCredential` is true. Returned only at creation.
-	AwsAccessKeyId *string `pulumi:"awsAccessKeyId"`
-	// AWS-style secret access key, when `issueAwsCredential` is true. Returned only at creation; stored in state and never re-read.
-	AwsSecretAccessKey *string `pulumi:"awsSecretAccessKey"`
-	// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	BudgetPeriod *string `pulumi:"budgetPeriod"`
-	// Epoch seconds the key was minted.
+	// Unix seconds the key was minted.
 	CreatedAt *int `pulumi:"createdAt"`
-	// Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+	// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
 	Enabled *bool `pulumi:"enabled"`
-	// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-	IssueAwsCredential *bool `pulumi:"issueAwsCredential"`
-	// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	MaxBudgetCents *int `pulumi:"maxBudgetCents"`
+	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+	ExpiresAt *int `pulumi:"expiresAt"`
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	ExpiresIn *string `pulumi:"expiresIn"`
+	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+	Group *string `pulumi:"group"`
+	// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+	Issue *string `pulumi:"issue"`
+	// Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+	IssuedPublicId *string `pulumi:"issuedPublicId"`
+	// Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+	IssuedSecret *string `pulumi:"issuedSecret"`
+	// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+	Labels map[string]string `pulumi:"labels"`
 	// Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
 	Name *string `pulumi:"name"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	RpmLimit *int `pulumi:"rpmLimit"`
+	// The key's disposition: active, disabled, revoked or expired.
+	State *string `pulumi:"state"`
 	// The signed bearer token. Returned only at creation; stored in state and never re-read.
-	Secret *string `pulumi:"secret"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	TpmLimit *int `pulumi:"tpmLimit"`
+	Token *string `pulumi:"token"`
 }
 
 type VirtualKeyState struct {
-	// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+	// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 	AllowedPools pulumi.StringArrayInput
-	// AWS-style access key id, when `issueAwsCredential` is true. Returned only at creation.
-	AwsAccessKeyId pulumi.StringPtrInput
-	// AWS-style secret access key, when `issueAwsCredential` is true. Returned only at creation; stored in state and never re-read.
-	AwsSecretAccessKey pulumi.StringPtrInput
-	// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	BudgetPeriod pulumi.StringPtrInput
-	// Epoch seconds the key was minted.
+	// Unix seconds the key was minted.
 	CreatedAt pulumi.IntPtrInput
-	// Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+	// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
 	Enabled pulumi.BoolPtrInput
-	// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-	IssueAwsCredential pulumi.BoolPtrInput
-	// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	MaxBudgetCents pulumi.IntPtrInput
+	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+	ExpiresAt pulumi.IntPtrInput
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	ExpiresIn pulumi.StringPtrInput
+	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+	Group pulumi.StringPtrInput
+	// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+	Issue pulumi.StringPtrInput
+	// Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+	IssuedPublicId pulumi.StringPtrInput
+	// Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+	IssuedSecret pulumi.StringPtrInput
+	// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+	Labels pulumi.StringMapInput
 	// Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
 	Name pulumi.StringPtrInput
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	RpmLimit pulumi.IntPtrInput
+	// The key's disposition: active, disabled, revoked or expired.
+	State pulumi.StringPtrInput
 	// The signed bearer token. Returned only at creation; stored in state and never re-read.
-	Secret pulumi.StringPtrInput
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	TpmLimit pulumi.IntPtrInput
+	Token pulumi.StringPtrInput
 }
 
 func (VirtualKeyState) ElementType() reflect.Type {
@@ -220,54 +205,42 @@ func (VirtualKeyState) ElementType() reflect.Type {
 }
 
 type virtualKeyArgs struct {
-	// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+	// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 	AllowedPools []string `pulumi:"allowedPools"`
-	// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	BudgetPeriod *string `pulumi:"budgetPeriod"`
-	// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-	IssueAwsCredential *bool `pulumi:"issueAwsCredential"`
-	// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	MaxBudgetCents *int `pulumi:"maxBudgetCents"`
+	// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+	Enabled *bool `pulumi:"enabled"`
+	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+	ExpiresAt *int `pulumi:"expiresAt"`
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	ExpiresIn *string `pulumi:"expiresIn"`
+	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+	Group *string `pulumi:"group"`
+	// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+	Issue *string `pulumi:"issue"`
+	// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+	Labels map[string]string `pulumi:"labels"`
 	// Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
 	Name *string `pulumi:"name"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	RpmLimit *int `pulumi:"rpmLimit"`
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	TpmLimit *int `pulumi:"tpmLimit"`
 }
 
 // The set of arguments for constructing a VirtualKey resource.
 type VirtualKeyArgs struct {
-	// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+	// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 	AllowedPools pulumi.StringArrayInput
-	// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	BudgetPeriod pulumi.StringPtrInput
-	// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-	IssueAwsCredential pulumi.BoolPtrInput
-	// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	MaxBudgetCents pulumi.IntPtrInput
+	// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
+	Enabled pulumi.BoolPtrInput
+	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+	ExpiresAt pulumi.IntPtrInput
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	ExpiresIn pulumi.StringPtrInput
+	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+	Group pulumi.StringPtrInput
+	// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+	Issue pulumi.StringPtrInput
+	// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+	Labels pulumi.StringMapInput
 	// Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
 	Name pulumi.StringPtrInput
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	RpmLimit pulumi.IntPtrInput
-	// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-	//
-	// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-	TpmLimit pulumi.IntPtrInput
 }
 
 func (VirtualKeyArgs) ElementType() reflect.Type {
@@ -357,48 +330,54 @@ func (o VirtualKeyOutput) ToVirtualKeyOutputWithContext(ctx context.Context) Vir
 	return o
 }
 
-// Pools this key may target. Unset means all pools; an empty list means no pools. Immutable; changing it replaces the key (the mint spec is fixed at creation).
+// Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
 func (o VirtualKeyOutput) AllowedPools() pulumi.StringArrayOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.StringArrayOutput { return v.AllowedPools }).(pulumi.StringArrayOutput)
 }
 
-// AWS-style access key id, when `issueAwsCredential` is true. Returned only at creation.
-func (o VirtualKeyOutput) AwsAccessKeyId() pulumi.StringPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.AwsAccessKeyId }).(pulumi.StringPtrOutput)
-}
-
-// AWS-style secret access key, when `issueAwsCredential` is true. Returned only at creation; stored in state and never re-read.
-func (o VirtualKeyOutput) AwsSecretAccessKey() pulumi.StringPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.AwsSecretAccessKey }).(pulumi.StringPtrOutput)
-}
-
-// Unsupported since busbar 1.5; configure budget windows on gateway groups.
-//
-// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-func (o VirtualKeyOutput) BudgetPeriod() pulumi.StringOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.StringOutput { return v.BudgetPeriod }).(pulumi.StringOutput)
-}
-
-// Epoch seconds the key was minted.
+// Unix seconds the key was minted.
 func (o VirtualKeyOutput) CreatedAt() pulumi.IntOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.IntOutput { return v.CreatedAt }).(pulumi.IntOutput)
 }
 
-// Whether the key currently resolves. A key is created enabled; disable it out-of-band via the admin API.
+// Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
 func (o VirtualKeyOutput) Enabled() pulumi.BoolOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.BoolOutput { return v.Enabled }).(pulumi.BoolOutput)
 }
 
-// When true, also mint an AWS-style access-key-id + secret access key (SigV4/Bedrock inbound auth). Both are returned only at creation. Immutable.
-func (o VirtualKeyOutput) IssueAwsCredential() pulumi.BoolPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.BoolPtrOutput { return v.IssueAwsCredential }).(pulumi.BoolPtrOutput)
+// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
+func (o VirtualKeyOutput) ExpiresAt() pulumi.IntOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.IntOutput { return v.ExpiresAt }).(pulumi.IntOutput)
 }
 
-// Unsupported since busbar 1.5; configure spend limits on gateway groups.
-//
-// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-func (o VirtualKeyOutput) MaxBudgetCents() pulumi.IntPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.IntPtrOutput { return v.MaxBudgetCents }).(pulumi.IntPtrOutput)
+// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+func (o VirtualKeyOutput) ExpiresIn() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.ExpiresIn }).(pulumi.StringPtrOutput)
+}
+
+// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
+func (o VirtualKeyOutput) Group() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.Group }).(pulumi.StringPtrOutput)
+}
+
+// Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+func (o VirtualKeyOutput) Issue() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.Issue }).(pulumi.StringPtrOutput)
+}
+
+// Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
+func (o VirtualKeyOutput) IssuedPublicId() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.IssuedPublicId }).(pulumi.StringPtrOutput)
+}
+
+// Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
+func (o VirtualKeyOutput) IssuedSecret() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.IssuedSecret }).(pulumi.StringPtrOutput)
+}
+
+// Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
+func (o VirtualKeyOutput) Labels() pulumi.StringMapOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringMapOutput { return v.Labels }).(pulumi.StringMapOutput)
 }
 
 // Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
@@ -406,23 +385,14 @@ func (o VirtualKeyOutput) Name() pulumi.StringOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.StringOutput { return v.Name }).(pulumi.StringOutput)
 }
 
-// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-//
-// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-func (o VirtualKeyOutput) RpmLimit() pulumi.IntPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.IntPtrOutput { return v.RpmLimit }).(pulumi.IntPtrOutput)
+// The key's disposition: active, disabled, revoked or expired.
+func (o VirtualKeyOutput) State() pulumi.StringOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringOutput { return v.State }).(pulumi.StringOutput)
 }
 
 // The signed bearer token. Returned only at creation; stored in state and never re-read.
-func (o VirtualKeyOutput) Secret() pulumi.StringPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.Secret }).(pulumi.StringPtrOutput)
-}
-
-// Unsupported since busbar 1.5; configure rate limits on gateway groups.
-//
-// Deprecated: Removed by busbar 1.5; configure limits on gateway groups.
-func (o VirtualKeyOutput) TpmLimit() pulumi.IntPtrOutput {
-	return o.ApplyT(func(v *VirtualKey) pulumi.IntPtrOutput { return v.TpmLimit }).(pulumi.IntPtrOutput)
+func (o VirtualKeyOutput) Token() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.Token }).(pulumi.StringPtrOutput)
 }
 
 type VirtualKeyArrayOutput struct{ *pulumi.OutputState }
