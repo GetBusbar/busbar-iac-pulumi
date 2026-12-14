@@ -120,6 +120,157 @@ pub fn write_tar_gz(destination: &Path, members: &[Member]) -> Result<(), String
     Ok(())
 }
 
+fn read_block<R: Read>(reader: &mut R) -> Result<Option<[u8; BLOCK]>, String> {
+    let mut block = [0u8; BLOCK];
+    let mut filled = 0;
+    while filled < BLOCK {
+        let count = reader
+            .read(&mut block[filled..])
+            .map_err(|error| format!("reading tar stream: {error}"))?;
+        if count == 0 {
+            return if filled == 0 {
+                Ok(None)
+            } else {
+                Err("truncated tar block".to_string())
+            };
+        }
+        filled += count;
+    }
+    Ok(Some(block))
+}
+
+fn parse_octal(field: &[u8]) -> Result<u64, String> {
+    let trimmed = std::str::from_utf8(field)
+        .map_err(|_| "non-UTF-8 tar header numeric field".to_string())?
+        .trim_matches(|ch: char| ch == '\0' || ch == ' ');
+    if trimmed.is_empty() {
+        return Err("empty tar header numeric field".to_string());
+    }
+    u64::from_str_radix(trimmed, 8)
+        .map_err(|error| format!("invalid octal tar header field {trimmed:?}: {error}"))
+}
+
+fn skip_exact<R: Read>(reader: &mut R, mut remaining: u64) -> Result<(), String> {
+    let mut buffer = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let want = remaining.min(buffer.len() as u64) as usize;
+        let count = reader
+            .read(&mut buffer[..want])
+            .map_err(|error| format!("reading tar member: {error}"))?;
+        if count == 0 {
+            return Err("truncated tar member".to_string());
+        }
+        remaining -= count as u64;
+    }
+    Ok(())
+}
+
+fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<(), String> {
+    let mut seen = Vec::new();
+    let mut ended = false;
+    while let Some(header) = read_block(reader)? {
+        if header.iter().all(|&byte| byte == 0) {
+            let Some(second) = read_block(reader)? else {
+                return Err("tar archive missing second end-of-archive zero block".to_string());
+            };
+            if !second.iter().all(|&byte| byte == 0) {
+                return Err("unexpected non-zero block after tar end-of-archive marker".to_string());
+            }
+            while let Some(padding) = read_block(reader)? {
+                if !padding.iter().all(|&byte| byte == 0) {
+                    return Err("unexpected trailing data after tar end-of-archive".to_string());
+                }
+            }
+            ended = true;
+            break;
+        }
+        if &header[257..263] != b"ustar\0" && &header[257..263] != b"ustar " {
+            return Err("tar header missing ustar magic".to_string());
+        }
+        let recorded = parse_octal(&header[148..156])?;
+        let computed: u64 = header
+            .iter()
+            .enumerate()
+            .map(|(index, &byte)| {
+                if (148..156).contains(&index) {
+                    u64::from(b' ')
+                } else {
+                    u64::from(byte)
+                }
+            })
+            .sum();
+        if computed != recorded {
+            return Err("tar header checksum mismatch".to_string());
+        }
+        if !matches!(header[156], b'0' | 0) {
+            return Err(format!(
+                "unsupported tar member typeflag {:?}",
+                header[156] as char
+            ));
+        }
+        let name_end = header[..100]
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(100);
+        let name = std::str::from_utf8(&header[..name_end])
+            .map_err(|_| "non-UTF-8 tar member name".to_string())?;
+        if name.is_empty() {
+            return Err("empty tar member name".to_string());
+        }
+        let size = parse_octal(&header[124..136])?;
+        let block = BLOCK as u64;
+        let padding = (block - size % block) % block;
+        let total = size
+            .checked_add(padding)
+            .ok_or_else(|| "tar member size overflow".to_string())?;
+        skip_exact(reader, total)?;
+        seen.push(name.to_string());
+    }
+    if !ended {
+        return Err("tar archive missing end-of-archive marker".to_string());
+    }
+    let matches = seen.len() == expected_members.len()
+        && expected_members
+            .iter()
+            .all(|want| seen.iter().any(|got| got == want));
+    if !matches {
+        return Err(format!(
+            "tar archive members {seen:?} do not match expected {expected_members:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Verify that `path` is a valid gzip-compressed tar archive containing `expected_members`.
+pub fn verify_tar_gz(path: &Path, expected_members: &[&str]) -> Result<(), String> {
+    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut child = Command::new("gzip")
+        .args(["-d", "-c"])
+        .stdin(file)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("gzip: {error}"))?;
+    let parsed = match child.stdout.take() {
+        Some(mut stdout) => parse_tar(&mut stdout, expected_members),
+        None => Err("gzip: no stdout".to_string()),
+    };
+    let mut stderr_text = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut stderr_text);
+    }
+    let status = child.wait().map_err(|error| format!("gzip: {error}"))?;
+    if !status.success() {
+        let detail = stderr_text.trim();
+        return if detail.is_empty() {
+            Err(format!("gzip decompression failed: {status}"))
+        } else {
+            Err(format!("gzip decompression failed: {detail}"))
+        };
+    }
+    parsed
+}
+
 /// Publish a complete directory on the same filesystem, retaining the prior
 /// directory at `staged` after an atomic exchange.
 pub fn publish_set(staged: &Path, destination: &Path) -> std::io::Result<()> {
