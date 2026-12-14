@@ -1251,41 +1251,39 @@ impl<R: Runner> Release<R> {
                 continue;
             }
             let endpoint = format!("repos/{repo}/releases/assets/{}", asset.id);
-            let run_download = |runner: &mut R, dir: &Path| -> Result<PathBuf, Error> {
-                let path = dir.join(name);
-                let mut command = self.command(
-                    &[
-                        "gh",
-                        "api",
-                        "--hostname",
-                        "github.com",
-                        &endpoint,
-                        "-H",
-                        "Accept: application/octet-stream",
-                    ],
-                    &[],
-                    false,
-                );
-                command.stdout_file = Some(path.clone());
-                runner.run(&command)?;
-                Ok(path)
+            let mut command = self.command(
+                &[
+                    "gh",
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    &endpoint,
+                    "-H",
+                    "Accept: application/octet-stream",
+                ],
+                &[],
+                false,
+            );
+            let primary = TempDir::in_directory(download_root, ".busbar-release-download-")
+                .map_err(|error| failure(download_root, error))
+                .and_then(|dir| {
+                    let path = dir.path().join(name);
+                    command.stdout_file = Some(path.clone());
+                    self.runner.run(&command)?;
+                    Ok((dir, path))
+                });
+            let (download, path) = match primary {
+                Ok(result) => result,
+                Err(_) if stage_dir.is_none() && std::env::temp_dir() != download_root => {
+                    let dir = TempDir::new(".busbar-release-download-")
+                        .map_err(|error| failure(&std::env::temp_dir(), error))?;
+                    let path = dir.path().join(name);
+                    command.stdout_file = Some(path.clone());
+                    self.runner.run(&command)?;
+                    (dir, path)
+                }
+                Err(error) => return Err(error),
             };
-            let (download, path) =
-                match TempDir::in_directory(download_root, ".busbar-release-download-")
-                    .map_err(|error| failure(download_root, error))
-                    .and_then(|dir| {
-                        let path = run_download(&mut self.runner, dir.path())?;
-                        Ok((dir, path))
-                    }) {
-                    Ok(result) => result,
-                    Err(_) if stage_dir.is_none() && std::env::temp_dir() != download_root => {
-                        let dir = TempDir::new(".busbar-release-download-")
-                            .map_err(|error| failure(&std::env::temp_dir(), error))?;
-                        let path = run_download(&mut self.runner, dir.path())?;
-                        (dir, path)
-                    }
-                    Err(error) => return Err(error),
-                };
             let _keep_dir = &download;
             if !same_asset(&staged.path().join(name), &path)? {
                 return refuse(format!("refusing to replace existing release asset {name}"));
