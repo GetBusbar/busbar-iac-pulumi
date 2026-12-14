@@ -91,7 +91,7 @@ type Hook struct {
 	// Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
 	Prompt pulumi.StringOutput `pulumi:"prompt"`
 	// Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
-	Settings pulumi.StringOutput `pulumi:"settings"`
+	Settings pulumi.StringPtrOutput `pulumi:"settings"`
 	// Unsupported since busbar 1.5; use module and plugin settings.
 	//
 	// Deprecated: Removed in busbar 1.5; use module and plugin settings.
@@ -160,7 +160,7 @@ func GetHook(ctx *pulumi.Context,
 	if err != nil {
 		return nil, err
 	}
-	resource.Settings = pulumi.ToSecret(resource.Settings).(pulumi.StringOutput)
+	resource.Settings = pulumi.ToSecret(resource.Settings).(pulumi.StringPtrOutput)
 	return &resource, nil
 }
 
@@ -456,8 +456,8 @@ func (o HookOutput) Prompt() pulumi.StringOutput {
 }
 
 // Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
-func (o HookOutput) Settings() pulumi.StringOutput {
-	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.Settings }).(pulumi.StringOutput)
+func (o HookOutput) Settings() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *Hook) pulumi.StringPtrOutput { return v.Settings }).(pulumi.StringPtrOutput)
 }
 
 // Unsupported since busbar 1.5; use module and plugin settings.

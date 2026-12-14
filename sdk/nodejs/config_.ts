@@ -104,7 +104,7 @@ export class Config extends pulumi.CustomResource {
     /**
      * The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
      */
-    declare public readonly document: pulumi.Output<string>;
+    declare public readonly document: pulumi.Output<string | undefined>;
 
     /**
      * Create a Config resource with the given unique name, arguments, and options.

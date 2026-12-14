@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -465,6 +466,64 @@ func TestGetResourcesApplyPackageDefaultsAndCallerOverrides(t *testing.T) {
 		}
 		return nil
 	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type redactedReadMocks struct{ argumentMocks }
+
+func (redactedReadMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if args.Name == "managed-config" {
+		document := args.Inputs["document"]
+		if !document.IsSecret() || !document.SecretValue().Element.IsString() ||
+			document.SecretValue().Element.StringValue() != `{"config":{}}` {
+			return "", nil, fmt.Errorf("NewConfig did not register the document as a secret input")
+		}
+		if !slices.Contains(args.RegisterRPC.GetAdditionalSecretOutputs(), "document") {
+			return "", nil, fmt.Errorf("NewConfig did not mark document as a secret output")
+		}
+		return args.Name, args.Inputs, nil
+	}
+	return args.ID, nil, nil
+}
+
+func TestRedactedResourceReadbackAndManagedConfig(t *testing.T) {
+	document := `{"config":{}}`
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		hook, err := busbar.GetHook(ctx, "redacted-hook", pulumi.ID("ranker"), nil)
+		if err != nil {
+			return err
+		}
+		readConfig, err := busbar.GetConfig(ctx, "redacted-config", pulumi.ID("config"), nil)
+		if err != nil {
+			return err
+		}
+		managedConfig, err := busbar.NewConfig(ctx, "managed-config", &busbar.ConfigArgs{Document: pulumi.String(document)})
+		if err != nil {
+			return err
+		}
+		for _, test := range []struct {
+			name string
+			out  pulumi.StringPtrOutput
+			want *string
+		}{
+			{"GetHook settings", hook.Settings, nil},
+			{"GetConfig document", readConfig.Document, nil},
+			{"NewConfig document", managedConfig.Document, &document},
+		} {
+			result, err := internals.UnsafeAwaitOutput(context.Background(), test.out)
+			if err != nil {
+				return err
+			}
+			value, isStringPtr := result.Value.(*string)
+			if !result.Known || !result.Secret || (result.Value != nil && !isStringPtr) ||
+				!reflect.DeepEqual(value, test.want) {
+				return fmt.Errorf("%s = %#v, want known secret with value %v", test.name, result, test.want)
+			}
+		}
+		return nil
+	}, pulumi.WithMocks("project", "stack", redactedReadMocks{}))
 	if err != nil {
 		t.Fatal(err)
 	}

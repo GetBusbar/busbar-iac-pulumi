@@ -111,8 +111,8 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
                 &format!("pulumi.All(o, k).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, key := vs[0].(map[string]*{name}), vs[1].(string)\n\t\tresource, ok := resources[key]\n\t\tif !ok || resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} map has no resource for key %q\", key)\n\t\t}}\n\t\treturn resource, nil"),
             )?;
             let get_secrets: &[(&str, &str, &str)] = match name {
-                "Config" => &[("Document", "document", "pulumi.StringOutput")],
-                "Hook" => &[("Settings", "settings", "pulumi.StringOutput")],
+                "Config" => &[("Document", "document", "pulumi.StringPtrOutput")],
+                "Hook" => &[("Settings", "settings", "pulumi.StringPtrOutput")],
                 "VirtualKey" => &[
                     (
                         "AwsSecretAccessKey",

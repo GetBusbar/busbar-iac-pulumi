@@ -304,7 +304,7 @@ class Config(pulumi.CustomResource):
 
     @_builtins.property
     @pulumi.getter
-    def document(self) -> pulumi.Output[_builtins.str]:
+    def document(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
         The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
         """

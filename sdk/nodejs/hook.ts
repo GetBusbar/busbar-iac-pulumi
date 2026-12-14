@@ -109,7 +109,7 @@ export class Hook extends pulumi.CustomResource {
     /**
      * Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
      */
-    declare public readonly settings: pulumi.Output<string>;
+    declare public readonly settings: pulumi.Output<string | undefined>;
     /**
      * Unsupported since busbar 1.5; use module and plugin settings.
      *

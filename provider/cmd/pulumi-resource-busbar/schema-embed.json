@@ -170,8 +170,7 @@
                 }
             },
             "required": [
-                "configVersion",
-                "document"
+                "configVersion"
             ],
             "inputProperties": {
                 "document": {
@@ -279,7 +278,6 @@
                 "phase",
                 "priority",
                 "prompt",
-                "settings",
                 "timeoutMs",
                 "user"
             ],

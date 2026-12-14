@@ -545,7 +545,8 @@ fn provider_publication_verifies_tag_and_keeps_failed_uploads_in_draft() {
                 final_inventory.set(true);
                 ok(&provider_metadata(&names, true, true))
             }),
-        );
+        )
+        .with_stage_dir(&f.root);
         let result = release.publish_provider("0.2.0", &directory);
         assert!(created.get());
         assert_eq!(published.get(), !fail_upload);
@@ -591,7 +592,8 @@ fn provider_publication_checks_every_existing_asset_before_upload() {
             }
             panic!("unexpected mutation: {:?}", cmd.args);
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     refused(
         release.publish_provider("0.2.0", &directory),
         "refusing to replace",
@@ -622,7 +624,8 @@ fn provider_publication_reuses_identical_assets() {
             }
             panic!("unexpected mutation: {:?}", cmd.args);
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     release.publish_provider("0.2.0", &directory).unwrap();
     assert_eq!(downloads.borrow().len(), 7);
     assert!(downloads.borrow().iter().all(|path| !path.exists()));
@@ -661,7 +664,8 @@ fn provider_publication_uses_explicit_github_repo_from_gitlab_checkout() {
             assert_eq!(cmd.after("--jq"), Some(".object.sha"));
             ok("source")
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     refused(
         release.publish_provider("0.2.0", &directory),
         "origin must point to a GitHub repository",
@@ -758,7 +762,8 @@ fn provider_publication_retries_starter_assets_only_on_drafts() {
                     &format!(r#""id":200,"state":"{completed_state}""#),
                 ))
             }),
-        );
+        )
+        .with_stage_dir(&f.root);
         let result = release.publish_provider("0.2.0", &directory);
         if draft && state == "starter" && completed_state == "uploaded" {
             result.unwrap();
@@ -807,7 +812,8 @@ fn provider_publication_requires_matching_root_tag() {
                 }
                 panic!("unexpected call: {:?}", cmd.args);
             }),
-        );
+        )
+        .with_stage_dir(&f.root);
         refused(
             release.publish_provider("0.2.0", &directory),
             "root release tag",
@@ -832,7 +838,8 @@ fn provider_publication_surfaces_release_lookup_failures() {
             }
             ok("")
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     let result = release.publish_provider("0.2.0", &directory);
     assert!(matches!(result, Err(Error::Command { .. })), "{result:?}");
     drop(release);
@@ -1005,7 +1012,8 @@ fn provider_publication_refuses_unexpected_assets() {
             }
             panic!("published a release with unexpected assets: {:?}", cmd.args);
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     refused(
         release.publish_provider("0.2.0", &directory),
         "debug.tar.gz",
@@ -1297,7 +1305,8 @@ fn provider_publication_rechecks_existing_draft_inventory_by_id() {
                 }
                 ok(&provider_metadata(&inventory, true, true))
             }),
-        );
+        )
+        .with_stage_dir(&f.root);
         let result = release.publish_provider("0.2.0", &directory);
         if unexpected {
             refused(result, "asset inventory changed");
@@ -1368,7 +1377,8 @@ fn release_cli_preserves_non_utf8_paths_and_rejects_non_utf8_text() {
     let mut release = Release::new(
         &f.root,
         mock(|cmd: &Cmd| tagged(cmd).unwrap_or_else(|| command_error(cmd, "reached GitHub"))),
-    );
+    )
+    .with_stage_dir(&f.root);
     let mut inline_destination = OsString::from("--destination=");
     inline_destination.push(&non_utf8);
     let mut out = Vec::new();
@@ -1432,7 +1442,8 @@ fn provider_publication_rejects_unverified_archives() {
             }
             panic!("published unverified assets: {:?}", cmd.args);
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     let sums_path = directory.join("SHA256SUMS");
     let archive = directory.join(&names[0]);
     for corrupt in ["archive", "listing"] {
@@ -1546,7 +1557,8 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
             }
             ok("source")
         }),
-    );
+    )
+    .with_stage_dir(&f.root);
     let err = failing.publish_provider("0.2.0", &directory).unwrap_err();
     assert!(
         err.to_string()

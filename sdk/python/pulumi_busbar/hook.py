@@ -855,7 +855,7 @@ class Hook(pulumi.CustomResource):
 
     @_builtins.property
     @pulumi.getter
-    def settings(self) -> pulumi.Output[_builtins.str]:
+    def settings(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
         Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
         """
