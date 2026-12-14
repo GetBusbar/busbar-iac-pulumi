@@ -377,41 +377,34 @@ fn stage_provider_assets(
     destination: &Path,
     names: &[String],
     explicit_stage_dir: Option<&Path>,
+    mut snapshot: impl FnMut(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<TempDir, Error> {
-    let explicit = explicit_stage_dir.map(Path::to_path_buf).or_else(|| {
-        std::env::var_os("BUSBAR_RELEASE_STAGE_DIR")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    });
-    if let Some(root) = explicit {
-        return populate_stage_dir(&root, destination, names)
-            .map_err(|(path, error)| failure(&path, error));
+    let mut populate = |root: &Path| {
+        let staged = TempDir::in_directory(root, ".busbar-release-assets-")
+            .map_err(|error| failure(root, error))?;
+        for name in names {
+            let path = destination.join(name);
+            snapshot(&path, &staged.path().join(name)).map_err(|error| failure(&path, error))?;
+        }
+        Ok(staged)
+    };
+    if let Some(root) = explicit_stage_dir {
+        return populate(root);
     }
     if let Some(parent) = destination.parent() {
-        if let Ok(staged) = populate_stage_dir(parent, destination, names) {
+        if let Ok(staged) = populate(parent) {
             return Ok(staged);
         }
     }
-    let fallback = std::env::temp_dir();
-    populate_stage_dir(&fallback, destination, names).map_err(|(path, error)| failure(&path, error))
+    populate(&std::env::temp_dir())
 }
 
-fn populate_stage_dir(
-    root: &Path,
-    destination: &Path,
-    names: &[String],
-) -> Result<TempDir, (PathBuf, std::io::Error)> {
-    let staged = TempDir::in_directory(root, ".busbar-release-assets-")
-        .map_err(|error| (root.to_path_buf(), error))?;
-    for name in names {
-        let path = destination.join(name);
-        let snapshot = staged.path().join(name);
-        // Archives publishes by swapping directories. Its rebuilds leave hard-linked inodes intact.
-        if fs::hard_link(&path, &snapshot).is_err() {
-            fs::copy(&path, &snapshot).map_err(|error| (path, error))?;
-        }
+fn snapshot_asset(path: &Path, snapshot: &Path) -> std::io::Result<()> {
+    // Archives publishes by swapping directories. Its rebuilds leave hard-linked inodes intact.
+    if fs::hard_link(path, snapshot).is_err() {
+        fs::copy(path, snapshot)?;
     }
-    Ok(staged)
+    Ok(())
 }
 
 fn release_asset_names(version: &str) -> Vec<String> {
@@ -1009,6 +1002,30 @@ impl<R: Runner> Release<R> {
         destination: &Path,
         github_repository: Option<&str>,
     ) -> Result<(), Error> {
+        let stage_dir = self.stage_dir.clone().or_else(|| {
+            std::env::var_os("BUSBAR_RELEASE_STAGE_DIR")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        });
+        self.publish_provider_with_snapshot(
+            version,
+            destination,
+            github_repository,
+            stage_dir.as_deref(),
+            snapshot_asset,
+        )
+    }
+
+    /// Publish with an injected asset snapshot operation and a resolved staging override.
+    #[doc(hidden)]
+    pub fn publish_provider_with_snapshot(
+        &mut self,
+        version: &str,
+        destination: &Path,
+        github_repository: Option<&str>,
+        stage_dir: Option<&Path>,
+        snapshot: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<(), Error> {
         validate_version(version)?;
         let github_repository = github_repository.map(validate_github_repo).transpose()?;
         let destination = absolute(destination)?;
@@ -1022,7 +1039,7 @@ impl<R: Runner> Release<R> {
                 return refuse(format!("missing release asset: {name}"));
             }
         }
-        let staged = stage_provider_assets(&destination, &names, self.stage_dir.as_deref())?;
+        let staged = stage_provider_assets(&destination, &names, stage_dir, snapshot)?;
         let mut expected = String::new();
         for name in &names[..names.len() - 1] {
             expected.push_str(&checksum_line(&staged.path().join(name))?);

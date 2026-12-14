@@ -141,7 +141,7 @@ fn go_stock() -> Edits {
         let mut edits = vec![
             edit(
                 &format!(
-                    "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\tvar resource {name}\n"
+                    "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif state != nil {{\n\t\tstateCopy := *state\n\t\tstate = &stateCopy\n{wrap_fields}\t}}\n\tsecrets := pulumi.AdditionalSecretOutputs([]string{{\n{secret_names}\t}})\n\topts = append(opts[:len(opts):len(opts)], secrets)\n\topts = internal.PkgResourceDefaultOpts(opts)\n\tvar resource {name}\n"
                 ),
                 &format!(
                     "func Get{name}(ctx *pulumi.Context,\n\tname string, id pulumi.IDInput, state *{name}State, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tvar resource {name}\n"
@@ -472,4 +472,27 @@ fn python_stub_names_follow_runtime_accessors() {
         read(&stub),
         read(&root().join("sdk/python/pulumi_busbar/config/__init__.pyi"))
     );
+}
+
+#[test]
+fn go_prepare_sets_package_defaults_on_resource_lookups() {
+    let temporary = temp();
+    let directory = regenerate(&temporary, "sdk/go", &go_stock());
+    prepare_go(&directory).unwrap();
+    for (name, file) in [
+        ("Config", "config.go"),
+        ("Hook", "hook.go"),
+        ("VirtualKey", "virtualKey.go"),
+    ] {
+        let source = read(&directory.join("busbar").join(file));
+        let (_, lookup) = source.split_once(&format!("func Get{name}(")).unwrap();
+        let (before_read, _) = lookup.split_once("ctx.ReadResource(").unwrap();
+        assert_eq!(
+            before_read
+                .matches("opts = internal.PkgResourceDefaultOpts(opts)")
+                .count(),
+            1,
+            "Get{name} must apply package defaults before reading"
+        );
+    }
 }

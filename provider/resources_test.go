@@ -70,3 +70,10 @@ func TestProviderCredentialsKeepSecretsAndEnvironmentDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestHookOnEmptyMayBeAbsent(t *testing.T) {
+	field := Provider().Resources["busbar_hook"].Fields["on_empty"]
+	if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
+		t.Fatal("on_empty must be optional because an unset policy reads back as null")
+	}
+}

@@ -81,7 +81,7 @@ type Hook struct {
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name pulumi.StringOutput `pulumi:"name"`
 	// Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
-	OnEmpty pulumi.StringOutput `pulumi:"onEmpty"`
+	OnEmpty pulumi.StringPtrOutput `pulumi:"onEmpty"`
 	// Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
 	OnError pulumi.StringOutput `pulumi:"onError"`
 	// Configured pipeline stages: request, candidate, routing, or response. Omitted or empty selects all four core stages. Reads preserve the configured list.
@@ -154,6 +154,7 @@ func GetHook(ctx *pulumi.Context,
 		"settings",
 	})
 	opts = append(opts[:len(opts):len(opts)], secrets)
+	opts = internal.PkgResourceDefaultOpts(opts)
 	var resource Hook
 	err := ctx.ReadResource("busbar:index/hook:Hook", name, id, state, &resource, opts...)
 	if err != nil {
@@ -430,8 +431,8 @@ func (o HookOutput) Name() pulumi.StringOutput {
 }
 
 // Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
-func (o HookOutput) OnEmpty() pulumi.StringOutput {
-	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.OnEmpty }).(pulumi.StringOutput)
+func (o HookOutput) OnEmpty() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *Hook) pulumi.StringPtrOutput { return v.OnEmpty }).(pulumi.StringPtrOutput)
 }
 
 // Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.

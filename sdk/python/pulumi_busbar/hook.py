@@ -815,7 +815,7 @@ class Hook(pulumi.CustomResource):
 
     @_builtins.property
     @pulumi.getter(name="onEmpty")
-    def on_empty(self) -> pulumi.Output[_builtins.str]:
+    def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
         Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         """
