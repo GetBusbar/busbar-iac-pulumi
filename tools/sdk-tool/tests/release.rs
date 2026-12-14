@@ -1081,17 +1081,94 @@ fn sdk_publication_checks_and_uses_the_push_url() {
     let mirror = mirror.to_str().unwrap();
     git(f.temporary.path(), &["init", "--bare", "-q", mirror]);
     f.git(&["remote", "set-url", "--push", "origin", mirror]);
+    let other = f.temporary.path().join("other.git");
+    let other = other.to_str().unwrap();
+    f.git(&["config", "remote.sdk-tool-publish-0.url", other]);
+    f.git(&["config", "remote.sdk-tool-publish-0.pushurl", other]);
+    f.git(&["config", &format!("url.{other}.pushInsteadOf"), mirror]);
 
-    let mut release = f.release();
+    let mut runner = system();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd| {
+            for arg in &cmd.args {
+                assert!(
+                    !arg.starts_with("remote.")
+                        || !(arg.ends_with(".url=") || arg.ends_with(".pushurl=")),
+                    "empty remote URL reset in {arg}"
+                );
+            }
+            runner.run(cmd)
+        }),
+    );
     release.prepare("0.2.0").unwrap();
     refused(release.publish_sdk("0.2.0"), "missing remote root tag");
 
-    f.git(&["push", "-q", mirror, "refs/tags/v0.2.0"]);
+    f.git(&["push", "-q", "origin", "refs/tags/v0.2.0"]);
     let published = release.publish_sdk("0.2.0").unwrap();
     assert!(f
         .git(&["ls-remote", mirror, "refs/tags/sdk/v0.2.0"])
         .starts_with(&published));
-    assert!(f.sdk_tag().is_empty());
+    let fetch_url = f.git(&["remote", "get-url", "origin"]);
+    assert!(f
+        .git(&["ls-remote", &fetch_url, "refs/tags/sdk/v0.2.0"])
+        .is_empty());
+}
+
+#[test]
+fn sdk_publication_rejects_a_second_instead_of_rewrite() {
+    let f = Fixture::new();
+    f.init();
+    let origin = f.git(&["remote", "get-url", "origin"]);
+    let resolved = f.temporary.path().join("resolved.git");
+    let resolved = resolved.to_str().unwrap();
+    let other = f.temporary.path().join("other.git");
+    let other = other.to_str().unwrap();
+    f.git(&["config", &format!("url.{resolved}.insteadOf"), &origin]);
+    f.git(&["config", &format!("url.{other}.insteadOf"), resolved]);
+
+    refused(
+        f.release().publish_sdk("0.2.0"),
+        "Git URL rewrites alter the resolved release destination",
+    );
+}
+
+#[test]
+fn sdk_publication_redacts_credentials_from_failed_remote_lookup() {
+    let f = Fixture::new();
+    let url = "https://bot:placeholder-secret@github.com/GetBusbar/pulumi-busbar.git";
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd| {
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok("source");
+            }
+            if cmd.is(&["git", "config", "--name-only", "--list"]) {
+                return ok("");
+            }
+            if cmd.starts_with(&["git", "remote", "get-url"])
+                || cmd.args.iter().any(|arg| arg == "--get-url")
+            {
+                return ok(url);
+            }
+            assert!(cmd.is(&["git", "ls-remote", "--refs", "--", url, "refs/tags/v0.2.0"]));
+            command_error(
+                cmd,
+                &format!("fatal: '{url}' redirected to \"ssh://another-user@example.test/repo\""),
+            )
+        }),
+    );
+    let error = release.publish_sdk("0.2.0").unwrap_err().to_string();
+    assert!(!error.contains("placeholder-secret"));
+    assert!(!error.contains("another-user"));
+    assert_eq!(
+        error
+            .matches("https://REDACTED@github.com/GetBusbar/pulumi-busbar.git")
+            .count(),
+        2
+    );
+    assert!(error.contains("ssh://REDACTED@example.test/repo"));
+    assert!(error.contains("exited with status 1"));
 }
 
 #[test]

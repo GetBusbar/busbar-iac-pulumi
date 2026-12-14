@@ -270,6 +270,10 @@ fn python_stock() -> Edits {
                 ),
                 edit("__config__.get_secret('clientKeyPem')", "__config__.get('clientKeyPem')"),
                 edit(
+                    "value = __config__.get('endpoint')\n        return _utilities.get_env('BUSBAR_ENDPOINT') if value is None else value",
+                    "return __config__.get('endpoint') or _utilities.get_env('BUSBAR_ENDPOINT')",
+                ),
+                edit(
                     "def token(self) -> Optional[pulumi.Output[str]]:",
                     "def token(self) -> Optional[str]:",
                 ),
@@ -325,6 +329,12 @@ fn rewrites_apply_to_generator_output() {
                 "{relative}/{path}"
             );
         }
+        let prepared = snapshot(&directory);
+        step(&directory).unwrap_or_else(|error| panic!("{relative}: {error}"));
+        assert!(
+            prepared == snapshot(&directory),
+            "{relative} changed after regeneration"
+        );
     }
 }
 
