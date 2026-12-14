@@ -54,7 +54,7 @@ pulumi config set --secret busbar:clientKeyPem
 | Config key        | Env var               | Description                                              |
 | ----------------- | --------------------- | -------------------------------------------------------- |
 | `busbar:endpoint` | `BUSBAR_ENDPOINT`     | Admin listener URL, e.g. `https://busbar-admin:8081`.    |
-| `busbar:token`    | `BUSBAR_ADMIN_TOKEN`  | Operator admin token (sent as `x-admin-token`; secret).  |
+| `busbar:token`    | `BUSBAR_ADMIN_TOKEN`  | Operator admin token (sent as `Authorization: Bearer`; secret).  |
 | `busbar:clientCertPem` |                  | PEM client certificate for mTLS.                         |
 | `busbar:clientKeyPem`  |                  | PEM private key for the client certificate (secret).     |
 | `busbar:caCertPem`     |                  | PEM CA certificate to trust a private admin server.      |

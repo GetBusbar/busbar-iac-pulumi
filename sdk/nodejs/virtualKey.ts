@@ -79,7 +79,7 @@ export class VirtualKey extends pulumi.CustomResource {
     /**
      * Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
      */
-    declare public readonly expiresAt: pulumi.Output<number>;
+    declare public readonly expiresAt: pulumi.Output<number | undefined>;
     /**
      * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
      */

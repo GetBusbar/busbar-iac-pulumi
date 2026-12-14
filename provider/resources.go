@@ -95,6 +95,7 @@ func Provider() tfbridge.ProviderInfo {
 			"busbar_virtual_key": {
 				Tok: tfbridge.MakeResource(mainPkg, mainMod, "VirtualKey"),
 				Fields: map[string]*tfbridge.SchemaInfo{
+					"expires_at":       {MarkAsOptional: tfbridge.True()},
 					"issued_public_id": {MarkAsOptional: tfbridge.True()},
 					"issued_secret":    {MarkAsOptional: tfbridge.True()},
 					"token":            {MarkAsOptional: tfbridge.True()},

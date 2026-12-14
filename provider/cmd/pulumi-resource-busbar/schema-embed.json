@@ -493,7 +493,6 @@
             "required": [
                 "createdAt",
                 "enabled",
-                "expiresAt",
                 "name",
                 "state"
             ],
