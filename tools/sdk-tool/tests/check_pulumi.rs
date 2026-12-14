@@ -102,3 +102,30 @@ fn command_line() {
     let printed = String::from_utf8_lossy(&output.stdout).trim().to_string();
     assert_eq!(printed, expected().strip_prefix('v').unwrap());
 }
+
+#[test]
+fn command_line_rejects_unexpected_arguments() {
+    let temporary = temp();
+    let matching = script(
+        temporary.path(),
+        "matching",
+        &format!("echo {}", expected()),
+        0o755,
+    );
+    for args in [&["--require-version"][..], &["--required-version", "extra"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_sdk-tool"))
+            .arg("check-pulumi")
+            .args(args)
+            .env("PATH", &matching)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("check-pulumi: error: unexpected arguments"));
+        assert!(stderr.contains("usage: check-pulumi [--required-version]"));
+        for arg in args {
+            assert!(stderr.contains(*arg), "{stderr}");
+        }
+    }
+}

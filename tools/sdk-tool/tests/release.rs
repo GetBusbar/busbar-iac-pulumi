@@ -13,6 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -1169,6 +1170,90 @@ fn sdk_publication_redacts_credentials_from_failed_remote_lookup() {
     );
     assert!(error.contains("ssh://REDACTED@example.test/repo"));
     assert!(error.contains("exited with status 1"));
+}
+
+#[test]
+fn failed_remote_lookup_keeps_quoted_credentials_out_of_diagnostics() {
+    let temporary = temp();
+    let git = temporary.path().join("git");
+    write(
+        &git,
+        r#"#!/bin/sh
+case "$1" in
+    rev-parse) printf '%s\n' source ;;
+    remote) printf '%s\n' "$TEST_REMOTE" ;;
+    config) ;;
+    -c) printf '%s\n' "$TEST_REMOTE" ;;
+    ls-remote)
+        if [ "$2" = --get-url ]; then
+            printf '%s\n' "$TEST_REMOTE"
+        else
+            [ "$2" = --refs ] && [ "$3" = -- ] && [ "$4" = "$TEST_REMOTE" ] || exit 99
+            printf "fatal: '%s'\n" "$4" >&2
+            printf 'remote.origin.pushurl=%s\nuserinfo=%s\n' "$4" "$TEST_USERINFO" >&2
+            exit 42
+        fi ;;
+    *) exit 99 ;;
+esac
+"#,
+    );
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+
+    for password in ["placeholder'secret", r#"placeholder"secret"#] {
+        let userinfo = format!("bot:{password}");
+        let remote = format!("https://{userinfo}@example.test/repo.git");
+        let env = vec![
+            ("PATH".to_string(), temporary.path().display().to_string()),
+            ("TEST_REMOTE".to_string(), remote.clone()),
+            ("TEST_USERINFO".to_string(), userinfo.clone()),
+        ];
+        let output = Command::new(env!("CARGO_BIN_EXE_sdk-tool"))
+            .args(["release", "publish-sdk", "0.2.0"])
+            .envs(env.iter().cloned())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("fatal: 'https://REDACTED@example.test/repo.git'"));
+        assert!(stderr.contains("remote.origin.pushurl=https://REDACTED@example.test/repo.git"));
+        assert!(stderr.contains("userinfo=REDACTED"));
+        assert!(stderr.contains("exited with status 42"));
+
+        let cmd = Cmd {
+            args: [
+                "git",
+                "ls-remote",
+                "--refs",
+                "--",
+                &remote,
+                "refs/tags/v0.2.0",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            cwd: temporary.path().to_path_buf(),
+            stdout_file: None,
+            env,
+            quiet: true,
+        };
+        let error = system().run(&cmd).unwrap_err();
+        let displayed = error.to_string();
+        let Error::Command {
+            args,
+            code: Some(42),
+            stderr: captured,
+        } = error
+        else {
+            panic!("expected failed remote lookup");
+        };
+        assert_eq!(args[4], "https://REDACTED@example.test/repo.git");
+        assert!(captured.contains("userinfo=REDACTED"));
+        for diagnostic in [&*stderr, &displayed, &captured] {
+            assert!(!diagnostic.contains(password));
+            assert!(!diagnostic.contains(&userinfo));
+            assert!(!diagnostic.contains(&remote));
+        }
+    }
 }
 
 #[test]
