@@ -104,13 +104,13 @@ fn go_stock() -> Edits {
             "Config",
             "config.go",
             "config",
-            &[("Document", "document", "pulumi.StringOutput")][..],
+            &[("Document", "document", "pulumi.StringPtrOutput")][..],
         ),
         (
             "Hook",
             "hook.go",
             "hook",
-            &[("Settings", "settings", "pulumi.StringOutput")][..],
+            &[("Settings", "settings", "pulumi.StringPtrOutput")][..],
         ),
         (
             "VirtualKey",
