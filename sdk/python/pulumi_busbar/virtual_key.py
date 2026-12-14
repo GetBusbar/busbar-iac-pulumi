@@ -602,7 +602,7 @@ class VirtualKey(pulumi.CustomResource):
 
     @_builtins.property
     @pulumi.getter(name="expiresAt")
-    def expires_at(self) -> pulumi.Output[_builtins.int]:
+    def expires_at(self) -> pulumi.Output[Optional[_builtins.int]]:
         """
         Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
         """

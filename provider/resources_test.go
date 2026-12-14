@@ -54,10 +54,10 @@ func TestHookIdentityUsesName(t *testing.T) {
 
 func TestVirtualKeyCredentialsMayBeAbsent(t *testing.T) {
 	fields := Provider().Resources["busbar_virtual_key"].Fields
-	for _, name := range []string{"issued_public_id", "issued_secret", "token"} {
+	for _, name := range []string{"expires_at", "issued_public_id", "issued_secret", "token"} {
 		field := fields[name]
 		if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
-			t.Errorf("%s must be optional for non-issued keys and imports", name)
+			t.Errorf("%s must be optional for non-issued keys, null expiry, and imports", name)
 		}
 	}
 }
