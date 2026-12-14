@@ -1791,3 +1791,91 @@ fn provider_publication_retries_after_partial_sibling_stage() {
     assert_eq!(uploads.get(), names.len());
     assert!(published.get());
 }
+
+#[test]
+fn provider_retry_downloads_into_selected_stage_dir() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let explicit_stage = temp();
+    let expected_root = fs::canonicalize(explicit_stage.path()).unwrap();
+    let download_paths = RefCell::new(Vec::new());
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(&provider_metadata(&names[..2], true, false));
+            }
+            if cmd.starts_with(&["gh", "api"]) && cmd.args[4].contains("/releases/assets/") {
+                let target = cmd
+                    .stdout_file
+                    .as_ref()
+                    .expect("asset download must stream to a file");
+                let parent = fs::canonicalize(target.parent().unwrap()).unwrap();
+                assert!(
+                    parent.starts_with(&expected_root),
+                    "download landed outside selected stage dir: {}",
+                    parent.display()
+                );
+                let name = target.file_name().unwrap().to_str().unwrap();
+                fs::write(target, fs::read(directory.join(name)).unwrap()).unwrap();
+                download_paths.borrow_mut().push(target.clone());
+                return ok("");
+            }
+            if cmd.starts_with(&["gh", "release", "upload"]) {
+                return ok("");
+            }
+            assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com", RELEASE_API]));
+            if cmd.after("--method") == Some("PATCH") {
+                return ok("");
+            }
+            ok(&provider_metadata(&names, true, true))
+        }),
+    )
+    .with_stage_dir(explicit_stage.path());
+    release.publish_provider("0.2.0", &directory).unwrap();
+    let downloaded = download_paths.borrow();
+    assert_eq!(downloaded.len(), 2);
+    assert!(downloaded.iter().all(|path| !path.exists()));
+}
+
+#[test]
+fn command_line_rejects_invalid_destination_and_github_repo_flags() {
+    let f = Fixture::new();
+    f.init();
+    for (arguments, expected_snippet) in [
+        (
+            &["validate", "0.2.0", "--destination", "--bogus"][..],
+            "expected a directory path",
+        ),
+        (
+            &["validate", "0.2.0", "--destination", "dist"][..],
+            "--destination requires archives or publish-provider",
+        ),
+        (
+            &["publish-sdk", "0.2.0", "--destination=dist"][..],
+            "--destination requires archives or publish-provider",
+        ),
+        (
+            &["publish-provider", "0.2.0", "--destination", "--bogus"][..],
+            "expected a directory path",
+        ),
+        (
+            &["publish-provider", "0.2.0", "--github-repo", "--bogus"][..],
+            "--github-repo requires OWNER/REPO",
+        ),
+    ] {
+        let (code, stdout, stderr) = run_cli(&f, arguments);
+        assert_eq!(code, 2, "{arguments:?}: {stderr}");
+        assert!(stdout.is_empty(), "{arguments:?}: {stdout}");
+        assert!(stderr.contains(expected_snippet), "{arguments:?}: {stderr}");
+    }
+
+    // Inline --destination=... continues to accept directory names starting with '-'.
+    let (code, stdout, stderr) = run_cli(&f, &["publish-provider", "0.2.0", "--destination=-dash"]);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stdout.is_empty());
+    assert!(stderr.contains("missing release asset"), "{stderr}");
+}
