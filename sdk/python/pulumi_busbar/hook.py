@@ -31,7 +31,7 @@ class HookArgs:
                  prompt: pulumi.Input[Optional[_builtins.str]] = None,
                  settings: pulumi.Input[Optional[_builtins.str]] = None,
                  socket: pulumi.Input[Optional[_builtins.str]] = None,
-                 timeout_ms: pulumi.Input[Optional[_builtins.int]] = None,
+                 timeout_ms: pulumi.Input[Optional[_builtins.float]] = None,
                  user: pulumi.Input[Optional[_builtins.str]] = None,
                  webhook: pulumi.Input[Optional[_builtins.str]] = None):
         """
@@ -40,17 +40,17 @@ class HookArgs:
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
         :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] on_empty: Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] phase: Configured pipeline stages: request, candidate, routing, or response. Omitted or empty selects all four core stages. Reads preserve the configured list.
         :param pulumi.Input[_builtins.int] priority: Ordering priority within a stage. Defaults to 0.
-        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         :param pulumi.Input[_builtins.str] settings: Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
         :param pulumi.Input[_builtins.str] socket: Unsupported since busbar 1.5; use module and plugin settings.
-        :param pulumi.Input[_builtins.int] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
-        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        :param pulumi.Input[_builtins.float] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
+        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         :param pulumi.Input[_builtins.str] webhook: Unsupported since busbar 1.5; use module and plugin settings.
         """
         pulumi.set(__self__, "kind", kind)
@@ -128,7 +128,7 @@ class HookArgs:
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         """
         return pulumi.get(self, "global_")
 
@@ -200,7 +200,7 @@ class HookArgs:
     @pulumi.getter
     def prompt(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         """
         return pulumi.get(self, "prompt")
 
@@ -235,21 +235,21 @@ class HookArgs:
 
     @_builtins.property
     @pulumi.getter(name="timeoutMs")
-    def timeout_ms(self) -> pulumi.Input[Optional[_builtins.int]]:
+    def timeout_ms(self) -> pulumi.Input[Optional[_builtins.float]]:
         """
         Per-call timeout in milliseconds. Defaults to 1.
         """
         return pulumi.get(self, "timeout_ms")
 
     @timeout_ms.setter
-    def timeout_ms(self, value: pulumi.Input[Optional[_builtins.int]]):
+    def timeout_ms(self, value: pulumi.Input[Optional[_builtins.float]]):
         pulumi.set(self, "timeout_ms", value)
 
     @_builtins.property
     @pulumi.getter
     def user(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         """
         return pulumi.get(self, "user")
 
@@ -286,14 +286,14 @@ class _HookState:
                  prompt: pulumi.Input[Optional[_builtins.str]] = None,
                  settings: pulumi.Input[Optional[_builtins.str]] = None,
                  socket: pulumi.Input[Optional[_builtins.str]] = None,
-                 timeout_ms: pulumi.Input[Optional[_builtins.int]] = None,
+                 timeout_ms: pulumi.Input[Optional[_builtins.float]] = None,
                  user: pulumi.Input[Optional[_builtins.str]] = None,
                  webhook: pulumi.Input[Optional[_builtins.str]] = None):
         """
         Input properties used for looking up and filtering Hook resources.
 
         :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
@@ -301,11 +301,11 @@ class _HookState:
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] phase: Configured pipeline stages: request, candidate, routing, or response. Omitted or empty selects all four core stages. Reads preserve the configured list.
         :param pulumi.Input[_builtins.int] priority: Ordering priority within a stage. Defaults to 0.
-        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         :param pulumi.Input[_builtins.str] settings: Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
         :param pulumi.Input[_builtins.str] socket: Unsupported since busbar 1.5; use module and plugin settings.
-        :param pulumi.Input[_builtins.int] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
-        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        :param pulumi.Input[_builtins.float] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
+        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         :param pulumi.Input[_builtins.str] webhook: Unsupported since busbar 1.5; use module and plugin settings.
         """
         if default is not None:
@@ -361,7 +361,7 @@ class _HookState:
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         """
         return pulumi.get(self, "global_")
 
@@ -457,7 +457,7 @@ class _HookState:
     @pulumi.getter
     def prompt(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         """
         return pulumi.get(self, "prompt")
 
@@ -492,21 +492,21 @@ class _HookState:
 
     @_builtins.property
     @pulumi.getter(name="timeoutMs")
-    def timeout_ms(self) -> pulumi.Input[Optional[_builtins.int]]:
+    def timeout_ms(self) -> pulumi.Input[Optional[_builtins.float]]:
         """
         Per-call timeout in milliseconds. Defaults to 1.
         """
         return pulumi.get(self, "timeout_ms")
 
     @timeout_ms.setter
-    def timeout_ms(self, value: pulumi.Input[Optional[_builtins.int]]):
+    def timeout_ms(self, value: pulumi.Input[Optional[_builtins.float]]):
         pulumi.set(self, "timeout_ms", value)
 
     @_builtins.property
     @pulumi.getter
     def user(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         """
         return pulumi.get(self, "user")
 
@@ -546,12 +546,12 @@ class Hook(pulumi.CustomResource):
                  prompt: pulumi.Input[Optional[_builtins.str]] = None,
                  settings: pulumi.Input[Optional[_builtins.str]] = None,
                  socket: pulumi.Input[Optional[_builtins.str]] = None,
-                 timeout_ms: pulumi.Input[Optional[_builtins.int]] = None,
+                 timeout_ms: pulumi.Input[Optional[_builtins.float]] = None,
                  user: pulumi.Input[Optional[_builtins.str]] = None,
                  webhook: pulumi.Input[Optional[_builtins.str]] = None,
                  __props__=None):
         """
-        A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
+        A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). Creating a hook requires the get_hooks and post_hooks admin verbs. The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
 
         ## Example Usage
 
@@ -566,7 +566,7 @@ class Hook(pulumi.CustomResource):
             kind="gate",
             module="my-installed-ranker",
             prompt="ro",
-            timeout_ms=100,
+            timeout_ms=float(100),
             priority=10,
             on_error="weighted",
             settings=json.dumps({
@@ -588,7 +588,7 @@ class Hook(pulumi.CustomResource):
         :param str resource_name: The name of the resource.
         :param pulumi.ResourceOptions opts: Options for the resource.
         :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
@@ -596,11 +596,11 @@ class Hook(pulumi.CustomResource):
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] phase: Configured pipeline stages: request, candidate, routing, or response. Omitted or empty selects all four core stages. Reads preserve the configured list.
         :param pulumi.Input[_builtins.int] priority: Ordering priority within a stage. Defaults to 0.
-        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         :param pulumi.Input[_builtins.str] settings: Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
         :param pulumi.Input[_builtins.str] socket: Unsupported since busbar 1.5; use module and plugin settings.
-        :param pulumi.Input[_builtins.int] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
-        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        :param pulumi.Input[_builtins.float] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
+        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         :param pulumi.Input[_builtins.str] webhook: Unsupported since busbar 1.5; use module and plugin settings.
         """
         ...
@@ -610,7 +610,7 @@ class Hook(pulumi.CustomResource):
                  args: HookArgs,
                  opts: Optional[pulumi.ResourceOptions] = None):
         """
-        A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
+        A routing hook backed by an installed signed plugin (POST/GET/PUT/DELETE /api/v1/admin/hooks). Creating a hook requires the get_hooks and post_hooks admin verbs. The grant fields kind, prompt, and user are immutable; changing them replaces the hook. Settings are sensitive and write-only on current gateways; import cannot recover them.
 
         ## Example Usage
 
@@ -625,7 +625,7 @@ class Hook(pulumi.CustomResource):
             kind="gate",
             module="my-installed-ranker",
             prompt="ro",
-            timeout_ms=100,
+            timeout_ms=float(100),
             priority=10,
             on_error="weighted",
             settings=json.dumps({
@@ -671,7 +671,7 @@ class Hook(pulumi.CustomResource):
                  prompt: pulumi.Input[Optional[_builtins.str]] = None,
                  settings: pulumi.Input[Optional[_builtins.str]] = None,
                  socket: pulumi.Input[Optional[_builtins.str]] = None,
-                 timeout_ms: pulumi.Input[Optional[_builtins.int]] = None,
+                 timeout_ms: pulumi.Input[Optional[_builtins.float]] = None,
                  user: pulumi.Input[Optional[_builtins.str]] = None,
                  webhook: pulumi.Input[Optional[_builtins.str]] = None,
                  __props__=None):
@@ -726,7 +726,7 @@ class Hook(pulumi.CustomResource):
             prompt: pulumi.Input[Optional[_builtins.str]] = None,
             settings: pulumi.Input[Optional[_builtins.str]] = None,
             socket: pulumi.Input[Optional[_builtins.str]] = None,
-            timeout_ms: pulumi.Input[Optional[_builtins.int]] = None,
+            timeout_ms: pulumi.Input[Optional[_builtins.float]] = None,
             user: pulumi.Input[Optional[_builtins.str]] = None,
             webhook: pulumi.Input[Optional[_builtins.str]] = None) -> 'Hook':
         """
@@ -737,7 +737,7 @@ class Hook(pulumi.CustomResource):
         :param pulumi.Input[str] id: The unique provider ID of the resource to lookup.
         :param pulumi.ResourceOptions opts: Options for the resource.
         :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
@@ -745,11 +745,11 @@ class Hook(pulumi.CustomResource):
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] phase: Configured pipeline stages: request, candidate, routing, or response. Omitted or empty selects all four core stages. Reads preserve the configured list.
         :param pulumi.Input[_builtins.int] priority: Ordering priority within a stage. Defaults to 0.
-        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        :param pulumi.Input[_builtins.str] prompt: Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         :param pulumi.Input[_builtins.str] settings: Opaque per-hook settings as a JSON object string (<= 64KiB, <= 256 keys). Defaults to {}.
         :param pulumi.Input[_builtins.str] socket: Unsupported since busbar 1.5; use module and plugin settings.
-        :param pulumi.Input[_builtins.int] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
-        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        :param pulumi.Input[_builtins.float] timeout_ms: Per-call timeout in milliseconds. Defaults to 1.
+        :param pulumi.Input[_builtins.str] user: Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         :param pulumi.Input[_builtins.str] webhook: Unsupported since busbar 1.5; use module and plugin settings.
         """
         opts = pulumi.ResourceOptions.merge(opts, pulumi.ResourceOptions(id=id))
@@ -785,7 +785,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Output[_builtins.bool]:
         """
-        Whether the hook applies globally (all pools). Defaults to false. May read back true if attached globally.
+        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
         """
         return pulumi.get(self, "global_")
 
@@ -849,7 +849,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter
     def prompt(self) -> pulumi.Output[_builtins.str]:
         """
-        Prompt-content access grant: no, ro, or rw. Defaults to no. Immutable grant; changing it replaces the hook. (rw is invalid on a tap.)
+        Prompt-content access grant: no, ro, or rw. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook. (rw is invalid on a tap.)
         """
         return pulumi.get(self, "prompt")
 
@@ -872,7 +872,7 @@ class Hook(pulumi.CustomResource):
 
     @_builtins.property
     @pulumi.getter(name="timeoutMs")
-    def timeout_ms(self) -> pulumi.Output[_builtins.int]:
+    def timeout_ms(self) -> pulumi.Output[_builtins.float]:
         """
         Per-call timeout in milliseconds. Defaults to 1.
         """
@@ -882,7 +882,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter
     def user(self) -> pulumi.Output[_builtins.str]:
         """
-        Caller-identity access grant: no or ro. Defaults to no. Immutable grant; changing it replaces the hook.
+        Caller-identity access grant: no or ro. Defaults to no on creation. Omitting it on an existing hook preserves its current grant. Changing the grant replaces the hook. Explicitly setting no on a hook with access revokes access by replacing the hook.
         """
         return pulumi.get(self, "user")
 

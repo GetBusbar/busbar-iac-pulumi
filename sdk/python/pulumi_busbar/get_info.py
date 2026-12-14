@@ -26,43 +26,54 @@ class GetInfoResult:
     """
     A collection of values returned by getInfo.
     """
-    def __init__(__self__, auth_modules=None, config_persistence=None, config_version=None, hook_plugins=None, id=None, models=None, pools=None, providers=None, started_at=None, uptime_seconds=None, version=None, weighted_floor=None):
+    def __init__(__self__, api_revision=None, auth_modules=None, config_generation=None, crypto_validated_mode=None, crypto_validation=None, deployment_id=None, hook_plugins=None, id=None, incarnation=None, node_id=None, started_at_ms=None, version=None, warning_codes=None, weighted_floor=None):
+        if api_revision and not isinstance(api_revision, int):
+            raise TypeError("Expected argument 'api_revision' to be a int")
+        pulumi.set(__self__, "api_revision", api_revision)
         if auth_modules and not isinstance(auth_modules, list):
             raise TypeError("Expected argument 'auth_modules' to be a list")
         pulumi.set(__self__, "auth_modules", auth_modules)
-        if config_persistence and not isinstance(config_persistence, bool):
-            raise TypeError("Expected argument 'config_persistence' to be a bool")
-        pulumi.set(__self__, "config_persistence", config_persistence)
-        if config_version and not isinstance(config_version, int):
-            raise TypeError("Expected argument 'config_version' to be a int")
-        pulumi.set(__self__, "config_version", config_version)
+        if config_generation and not isinstance(config_generation, int):
+            raise TypeError("Expected argument 'config_generation' to be a int")
+        pulumi.set(__self__, "config_generation", config_generation)
+        if crypto_validated_mode and not isinstance(crypto_validated_mode, bool):
+            raise TypeError("Expected argument 'crypto_validated_mode' to be a bool")
+        pulumi.set(__self__, "crypto_validated_mode", crypto_validated_mode)
+        if crypto_validation and not isinstance(crypto_validation, str):
+            raise TypeError("Expected argument 'crypto_validation' to be a str")
+        pulumi.set(__self__, "crypto_validation", crypto_validation)
+        if deployment_id and not isinstance(deployment_id, str):
+            raise TypeError("Expected argument 'deployment_id' to be a str")
+        pulumi.set(__self__, "deployment_id", deployment_id)
         if hook_plugins and not isinstance(hook_plugins, list):
             raise TypeError("Expected argument 'hook_plugins' to be a list")
         pulumi.set(__self__, "hook_plugins", hook_plugins)
         if id and not isinstance(id, str):
             raise TypeError("Expected argument 'id' to be a str")
         pulumi.set(__self__, "id", id)
-        if models and not isinstance(models, int):
-            raise TypeError("Expected argument 'models' to be a int")
-        pulumi.set(__self__, "models", models)
-        if pools and not isinstance(pools, int):
-            raise TypeError("Expected argument 'pools' to be a int")
-        pulumi.set(__self__, "pools", pools)
-        if providers and not isinstance(providers, int):
-            raise TypeError("Expected argument 'providers' to be a int")
-        pulumi.set(__self__, "providers", providers)
-        if started_at and not isinstance(started_at, int):
-            raise TypeError("Expected argument 'started_at' to be a int")
-        pulumi.set(__self__, "started_at", started_at)
-        if uptime_seconds and not isinstance(uptime_seconds, int):
-            raise TypeError("Expected argument 'uptime_seconds' to be a int")
-        pulumi.set(__self__, "uptime_seconds", uptime_seconds)
+        if incarnation and not isinstance(incarnation, str):
+            raise TypeError("Expected argument 'incarnation' to be a str")
+        pulumi.set(__self__, "incarnation", incarnation)
+        if node_id and not isinstance(node_id, str):
+            raise TypeError("Expected argument 'node_id' to be a str")
+        pulumi.set(__self__, "node_id", node_id)
+        if started_at_ms and not isinstance(started_at_ms, int):
+            raise TypeError("Expected argument 'started_at_ms' to be a int")
+        pulumi.set(__self__, "started_at_ms", started_at_ms)
         if version and not isinstance(version, str):
             raise TypeError("Expected argument 'version' to be a str")
         pulumi.set(__self__, "version", version)
+        if warning_codes and not isinstance(warning_codes, list):
+            raise TypeError("Expected argument 'warning_codes' to be a list")
+        pulumi.set(__self__, "warning_codes", warning_codes)
         if weighted_floor and not isinstance(weighted_floor, bool):
             raise TypeError("Expected argument 'weighted_floor' to be a bool")
         pulumi.set(__self__, "weighted_floor", weighted_floor)
+
+    @_builtins.property
+    @pulumi.getter(name="apiRevision")
+    def api_revision(self) -> _builtins.int:
+        return pulumi.get(self, "api_revision")
 
     @_builtins.property
     @pulumi.getter(name="authModules")
@@ -70,14 +81,24 @@ class GetInfoResult:
         return pulumi.get(self, "auth_modules")
 
     @_builtins.property
-    @pulumi.getter(name="configPersistence")
-    def config_persistence(self) -> _builtins.bool:
-        return pulumi.get(self, "config_persistence")
+    @pulumi.getter(name="configGeneration")
+    def config_generation(self) -> _builtins.int:
+        return pulumi.get(self, "config_generation")
 
     @_builtins.property
-    @pulumi.getter(name="configVersion")
-    def config_version(self) -> _builtins.int:
-        return pulumi.get(self, "config_version")
+    @pulumi.getter(name="cryptoValidatedMode")
+    def crypto_validated_mode(self) -> _builtins.bool:
+        return pulumi.get(self, "crypto_validated_mode")
+
+    @_builtins.property
+    @pulumi.getter(name="cryptoValidation")
+    def crypto_validation(self) -> Optional[_builtins.str]:
+        return pulumi.get(self, "crypto_validation")
+
+    @_builtins.property
+    @pulumi.getter(name="deploymentId")
+    def deployment_id(self) -> Optional[_builtins.str]:
+        return pulumi.get(self, "deployment_id")
 
     @_builtins.property
     @pulumi.getter(name="hookPlugins")
@@ -94,33 +115,28 @@ class GetInfoResult:
 
     @_builtins.property
     @pulumi.getter
-    def models(self) -> _builtins.int:
-        return pulumi.get(self, "models")
+    def incarnation(self) -> Optional[_builtins.str]:
+        return pulumi.get(self, "incarnation")
 
     @_builtins.property
-    @pulumi.getter
-    def pools(self) -> _builtins.int:
-        return pulumi.get(self, "pools")
+    @pulumi.getter(name="nodeId")
+    def node_id(self) -> Optional[_builtins.str]:
+        return pulumi.get(self, "node_id")
 
     @_builtins.property
-    @pulumi.getter
-    def providers(self) -> _builtins.int:
-        return pulumi.get(self, "providers")
-
-    @_builtins.property
-    @pulumi.getter(name="startedAt")
-    def started_at(self) -> _builtins.int:
-        return pulumi.get(self, "started_at")
-
-    @_builtins.property
-    @pulumi.getter(name="uptimeSeconds")
-    def uptime_seconds(self) -> _builtins.int:
-        return pulumi.get(self, "uptime_seconds")
+    @pulumi.getter(name="startedAtMs")
+    def started_at_ms(self) -> Optional[_builtins.int]:
+        return pulumi.get(self, "started_at_ms")
 
     @_builtins.property
     @pulumi.getter
     def version(self) -> _builtins.str:
         return pulumi.get(self, "version")
+
+    @_builtins.property
+    @pulumi.getter(name="warningCodes")
+    def warning_codes(self) -> Sequence[_builtins.str]:
+        return pulumi.get(self, "warning_codes")
 
     @_builtins.property
     @pulumi.getter(name="weightedFloor")
@@ -134,17 +150,19 @@ class AwaitableGetInfoResult(GetInfoResult):
         if False:
             yield self
         return GetInfoResult(
+            api_revision=self.api_revision,
             auth_modules=self.auth_modules,
-            config_persistence=self.config_persistence,
-            config_version=self.config_version,
+            config_generation=self.config_generation,
+            crypto_validated_mode=self.crypto_validated_mode,
+            crypto_validation=self.crypto_validation,
+            deployment_id=self.deployment_id,
             hook_plugins=self.hook_plugins,
             id=self.id,
-            models=self.models,
-            pools=self.pools,
-            providers=self.providers,
-            started_at=self.started_at,
-            uptime_seconds=self.uptime_seconds,
+            incarnation=self.incarnation,
+            node_id=self.node_id,
+            started_at_ms=self.started_at_ms,
             version=self.version,
+            warning_codes=self.warning_codes,
             weighted_floor=self.weighted_floor)
 
 
@@ -152,7 +170,7 @@ def get_info(opts: Optional[pulumi.InvokeOptions] = None) -> AwaitableGetInfoRes
     """
     ## # get_info (Data Source)
 
-    Read the gateway version, compiled plugin proof, uptime, and topology through the admin API.
+    Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 
     ## Example Usage
 
@@ -170,23 +188,25 @@ def get_info(opts: Optional[pulumi.InvokeOptions] = None) -> AwaitableGetInfoRes
     __ret__ = pulumi.runtime.invoke('busbar:index/getInfo:getInfo', __args__, opts=opts, typ=GetInfoResult).value
 
     return AwaitableGetInfoResult(
+        api_revision=pulumi.get(__ret__, 'api_revision'),
         auth_modules=pulumi.get(__ret__, 'auth_modules'),
-        config_persistence=pulumi.get(__ret__, 'config_persistence'),
-        config_version=pulumi.get(__ret__, 'config_version'),
+        config_generation=pulumi.get(__ret__, 'config_generation'),
+        crypto_validated_mode=pulumi.get(__ret__, 'crypto_validated_mode'),
+        crypto_validation=pulumi.get(__ret__, 'crypto_validation'),
+        deployment_id=pulumi.get(__ret__, 'deployment_id'),
         hook_plugins=pulumi.get(__ret__, 'hook_plugins'),
         id=pulumi.get(__ret__, 'id'),
-        models=pulumi.get(__ret__, 'models'),
-        pools=pulumi.get(__ret__, 'pools'),
-        providers=pulumi.get(__ret__, 'providers'),
-        started_at=pulumi.get(__ret__, 'started_at'),
-        uptime_seconds=pulumi.get(__ret__, 'uptime_seconds'),
+        incarnation=pulumi.get(__ret__, 'incarnation'),
+        node_id=pulumi.get(__ret__, 'node_id'),
+        started_at_ms=pulumi.get(__ret__, 'started_at_ms'),
         version=pulumi.get(__ret__, 'version'),
+        warning_codes=pulumi.get(__ret__, 'warning_codes'),
         weighted_floor=pulumi.get(__ret__, 'weighted_floor'))
 def get_info_output(opts: Optional[Union[pulumi.InvokeOptions, pulumi.InvokeOutputOptions]] = None) -> pulumi.Output[GetInfoResult]:
     """
     ## # get_info (Data Source)
 
-    Read the gateway version, compiled plugin proof, uptime, and topology through the admin API.
+    Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 
     ## Example Usage
 
@@ -203,15 +223,17 @@ def get_info_output(opts: Optional[Union[pulumi.InvokeOptions, pulumi.InvokeOutp
     opts = pulumi.InvokeOutputOptions.merge(_utilities.get_invoke_opts_defaults(), opts)
     __ret__ = pulumi.runtime.invoke_output('busbar:index/getInfo:getInfo', __args__, opts=opts, typ=GetInfoResult)
     return __ret__.apply(lambda __response__: GetInfoResult(
+        api_revision=pulumi.get(__response__, 'api_revision'),
         auth_modules=pulumi.get(__response__, 'auth_modules'),
-        config_persistence=pulumi.get(__response__, 'config_persistence'),
-        config_version=pulumi.get(__response__, 'config_version'),
+        config_generation=pulumi.get(__response__, 'config_generation'),
+        crypto_validated_mode=pulumi.get(__response__, 'crypto_validated_mode'),
+        crypto_validation=pulumi.get(__response__, 'crypto_validation'),
+        deployment_id=pulumi.get(__response__, 'deployment_id'),
         hook_plugins=pulumi.get(__response__, 'hook_plugins'),
         id=pulumi.get(__response__, 'id'),
-        models=pulumi.get(__response__, 'models'),
-        pools=pulumi.get(__response__, 'pools'),
-        providers=pulumi.get(__response__, 'providers'),
-        started_at=pulumi.get(__response__, 'started_at'),
-        uptime_seconds=pulumi.get(__response__, 'uptime_seconds'),
+        incarnation=pulumi.get(__response__, 'incarnation'),
+        node_id=pulumi.get(__response__, 'node_id'),
+        started_at_ms=pulumi.get(__response__, 'started_at_ms'),
         version=pulumi.get(__response__, 'version'),
+        warning_codes=pulumi.get(__response__, 'warning_codes'),
         weighted_floor=pulumi.get(__response__, 'weighted_floor')))

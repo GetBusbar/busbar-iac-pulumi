@@ -1241,32 +1241,52 @@ impl<R: Runner> Release<R> {
         }
 
         // gh api uses explicit REST paths and --hostname in place of --repo.
-        // Preflight every existing asset before changing the release, keeping
-        // each comparison download on the same staging volume as the snapshot.
+        // Preflight every existing asset before changing the release. Keep
+        // comparison downloads on an explicitly chosen staging volume; under
+        // automatic staging, fall back to system temp if the archive volume
+        // cannot hold the downloaded copy.
         let download_root = staged.path().parent().unwrap_or_else(|| staged.path());
         for (name, asset) in &metadata.assets {
             if asset.state == "starter" {
                 continue;
             }
-            let download = TempDir::in_directory(download_root, ".busbar-release-download-")
-                .map_err(|error| failure(download_root, error))?;
-            let path = download.path().join(name);
             let endpoint = format!("repos/{repo}/releases/assets/{}", asset.id);
-            let mut command = self.command(
-                &[
-                    "gh",
-                    "api",
-                    "--hostname",
-                    "github.com",
-                    &endpoint,
-                    "-H",
-                    "Accept: application/octet-stream",
-                ],
-                &[],
-                false,
-            );
-            command.stdout_file = Some(path.clone());
-            self.runner.run(&command)?;
+            let run_download = |runner: &mut R, dir: &Path| -> Result<PathBuf, Error> {
+                let path = dir.join(name);
+                let mut command = self.command(
+                    &[
+                        "gh",
+                        "api",
+                        "--hostname",
+                        "github.com",
+                        &endpoint,
+                        "-H",
+                        "Accept: application/octet-stream",
+                    ],
+                    &[],
+                    false,
+                );
+                command.stdout_file = Some(path.clone());
+                runner.run(&command)?;
+                Ok(path)
+            };
+            let (download, path) =
+                match TempDir::in_directory(download_root, ".busbar-release-download-")
+                    .map_err(|error| failure(download_root, error))
+                    .and_then(|dir| {
+                        let path = run_download(&mut self.runner, dir.path())?;
+                        Ok((dir, path))
+                    }) {
+                    Ok(result) => result,
+                    Err(_) if stage_dir.is_none() && std::env::temp_dir() != download_root => {
+                        let dir = TempDir::new(".busbar-release-download-")
+                            .map_err(|error| failure(&std::env::temp_dir(), error))?;
+                        let path = run_download(&mut self.runner, dir.path())?;
+                        (dir, path)
+                    }
+                    Err(error) => return Err(error),
+                };
+            let _keep_dir = &download;
             if !same_asset(&staged.path().join(name), &path)? {
                 return refuse(format!("refusing to replace existing release asset {name}"));
             }

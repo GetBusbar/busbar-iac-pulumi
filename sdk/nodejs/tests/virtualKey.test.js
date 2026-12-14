@@ -19,13 +19,13 @@ const mocksReady = pulumi.runtime.setMocks({
     },
 }, "project", "stack", false);
 
-test("virtual key keeps budget and rate limits distinct", { timeout: 10000 }, async () => {
+test("virtual key keeps group and issue fields distinct", { timeout: 10000 }, async () => {
     await mocksReady;
-    const key = new VirtualKey("budgeted", { maxBudgetCents: 1000, rpmLimit: 5000 });
+    const key = new VirtualKey("grouped", { group: "platform", issue: "sigv4" });
     const values = await new Promise(resolve => {
-        pulumi.all([key.maxBudgetCents, key.rpmLimit]).apply(resolve);
+        pulumi.all([key.group, key.issue]).apply(resolve);
     });
-    assert.deepEqual(values, [1000, 5000]);
+    assert.deepEqual(values, ["platform", "sigv4"]);
 });
 
 test("provider registers each defined token as secret", { timeout: 10000 }, async () => {

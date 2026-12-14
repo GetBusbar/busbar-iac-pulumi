@@ -95,9 +95,9 @@ func Provider() tfbridge.ProviderInfo {
 			"busbar_virtual_key": {
 				Tok: tfbridge.MakeResource(mainPkg, mainMod, "VirtualKey"),
 				Fields: map[string]*tfbridge.SchemaInfo{
-					"aws_access_key_id":     {MarkAsOptional: tfbridge.True()},
-					"aws_secret_access_key": {MarkAsOptional: tfbridge.True()},
-					"secret":                {MarkAsOptional: tfbridge.True()},
+					"issued_public_id": {MarkAsOptional: tfbridge.True()},
+					"issued_secret":    {MarkAsOptional: tfbridge.True()},
+					"token":            {MarkAsOptional: tfbridge.True()},
 				},
 			},
 			"busbar_hook": {
@@ -122,6 +122,13 @@ func Provider() tfbridge.ProviderInfo {
 			"busbar_info": {
 				Tok:  tfbridge.MakeDataSource(mainPkg, mainMod, "getInfo"),
 				Docs: &tfbridge.DocInfo{Markdown: infoDocs},
+				Fields: map[string]*tfbridge.SchemaInfo{
+					"started_at_ms":     {MarkAsOptional: tfbridge.True()},
+					"node_id":           {MarkAsOptional: tfbridge.True()},
+					"deployment_id":     {MarkAsOptional: tfbridge.True()},
+					"incarnation":       {MarkAsOptional: tfbridge.True()},
+					"crypto_validation": {MarkAsOptional: tfbridge.True()},
+				},
 			},
 		},
 

@@ -7,7 +7,7 @@ import * as utilities from "./utilities";
 /**
  * ## # busbar.getInfo (Data Source)
  *
- * Read the gateway version, compiled plugin proof, uptime, and topology through the admin API.
+ * Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
  *
  * ## Example Usage
  *
@@ -29,26 +29,28 @@ export function getInfo(opts?: pulumi.InvokeOptions): Promise<GetInfoResult> {
  * A collection of values returned by getInfo.
  */
 export interface GetInfoResult {
+    readonly apiRevision: number;
     readonly authModules: string[];
-    readonly configPersistence: boolean;
-    readonly configVersion: number;
+    readonly configGeneration: number;
+    readonly cryptoValidatedMode: boolean;
+    readonly cryptoValidation?: string;
+    readonly deploymentId?: string;
     readonly hookPlugins: string[];
     /**
      * The provider-assigned unique ID for this managed resource.
      */
     readonly id: string;
-    readonly models: number;
-    readonly pools: number;
-    readonly providers: number;
-    readonly startedAt: number;
-    readonly uptimeSeconds: number;
+    readonly incarnation?: string;
+    readonly nodeId?: string;
+    readonly startedAtMs?: number;
     readonly version: string;
+    readonly warningCodes: string[];
     readonly weightedFloor: boolean;
 }
 /**
  * ## # busbar.getInfo (Data Source)
  *
- * Read the gateway version, compiled plugin proof, uptime, and topology through the admin API.
+ * Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
  *
  * ## Example Usage
  *

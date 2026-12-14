@@ -54,10 +54,20 @@ func TestHookIdentityUsesName(t *testing.T) {
 
 func TestVirtualKeyCredentialsMayBeAbsent(t *testing.T) {
 	fields := Provider().Resources["busbar_virtual_key"].Fields
-	for _, name := range []string{"aws_access_key_id", "aws_secret_access_key", "secret"} {
+	for _, name := range []string{"issued_public_id", "issued_secret", "token"} {
 		field := fields[name]
 		if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
-			t.Errorf("%s must be optional for non-AWS keys and imports", name)
+			t.Errorf("%s must be optional for non-issued keys and imports", name)
+		}
+	}
+}
+
+func TestInfoNullableFieldsMayBeAbsent(t *testing.T) {
+	fields := Provider().DataSources["busbar_info"].Fields
+	for _, name := range []string{"started_at_ms", "node_id", "deployment_id", "incarnation", "crypto_validation"} {
+		field := fields[name]
+		if field == nil || field.MarkAsOptional == nil || !*field.MarkAsOptional {
+			t.Errorf("busbar_info.%s must be optional because the gateway may return null", name)
 		}
 	}
 }

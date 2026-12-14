@@ -33,7 +33,7 @@ class ProviderArgs:
         :param pulumi.Input[_builtins.str] client_key_pem: PEM-encoded private key for client_cert_pem.
         :param pulumi.Input[_builtins.str] endpoint: Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
         :param pulumi.Input[_builtins.bool] insecure: Skip TLS certificate verification. Development only; never use against production.
-        :param pulumi.Input[_builtins.str] token: Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+        :param pulumi.Input[_builtins.str] token: Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         if ca_cert_pem is not None:
             pulumi.set(__self__, "ca_cert_pem", ca_cert_pem)
@@ -116,7 +116,7 @@ class ProviderArgs:
     @pulumi.getter
     def token(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+        Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         return pulumi.get(self, "token")
 
@@ -152,7 +152,7 @@ class Provider(pulumi.ProviderResource):
         :param pulumi.Input[_builtins.str] client_key_pem: PEM-encoded private key for client_cert_pem.
         :param pulumi.Input[_builtins.str] endpoint: Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
         :param pulumi.Input[_builtins.bool] insecure: Skip TLS certificate verification. Development only; never use against production.
-        :param pulumi.Input[_builtins.str] token: Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+        :param pulumi.Input[_builtins.str] token: Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         ...
     @overload
@@ -251,7 +251,7 @@ class Provider(pulumi.ProviderResource):
     @pulumi.getter
     def token(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
-        Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+        Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         return pulumi.get(self, "token")
 

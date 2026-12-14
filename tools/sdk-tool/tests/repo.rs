@@ -364,7 +364,7 @@ fn creation_only_credentials_can_be_absent() {
     )
     .as_array()
     .unwrap();
-    for name in ["awsAccessKeyId", "awsSecretAccessKey", "secret"] {
+    for name in ["issuedPublicId", "issuedSecret", "token"] {
         assert!(!required.contains(&Value::str(name)), "{name} is required");
     }
 }

@@ -13,7 +13,7 @@ import (
 
 // ## # getInfo (Data Source)
 //
-// Read the gateway version, compiled plugin proof, uptime, and topology through the admin API.
+// Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 //
 // ## Example Usage
 //
@@ -52,19 +52,21 @@ func GetInfo(ctx *pulumi.Context, opts ...pulumi.InvokeOption) (*GetInfoResult, 
 
 // A collection of values returned by getInfo.
 type GetInfoResult struct {
-	AuthModules       []string `pulumi:"authModules"`
-	ConfigPersistence bool     `pulumi:"configPersistence"`
-	ConfigVersion     int      `pulumi:"configVersion"`
-	HookPlugins       []string `pulumi:"hookPlugins"`
+	ApiRevision         int      `pulumi:"apiRevision"`
+	AuthModules         []string `pulumi:"authModules"`
+	ConfigGeneration    int      `pulumi:"configGeneration"`
+	CryptoValidatedMode bool     `pulumi:"cryptoValidatedMode"`
+	CryptoValidation    *string  `pulumi:"cryptoValidation"`
+	DeploymentId        *string  `pulumi:"deploymentId"`
+	HookPlugins         []string `pulumi:"hookPlugins"`
 	// The provider-assigned unique ID for this managed resource.
-	Id            string `pulumi:"id"`
-	Models        int    `pulumi:"models"`
-	Pools         int    `pulumi:"pools"`
-	Providers     int    `pulumi:"providers"`
-	StartedAt     int    `pulumi:"startedAt"`
-	UptimeSeconds int    `pulumi:"uptimeSeconds"`
-	Version       string `pulumi:"version"`
-	WeightedFloor bool   `pulumi:"weightedFloor"`
+	Id            string   `pulumi:"id"`
+	Incarnation   *string  `pulumi:"incarnation"`
+	NodeId        *string  `pulumi:"nodeId"`
+	StartedAtMs   *int     `pulumi:"startedAtMs"`
+	Version       string   `pulumi:"version"`
+	WarningCodes  []string `pulumi:"warningCodes"`
+	WeightedFloor bool     `pulumi:"weightedFloor"`
 }
 
 func GetInfoOutput(ctx *pulumi.Context, opts ...pulumi.InvokeOption) GetInfoResultOutput {
@@ -89,16 +91,28 @@ func (o GetInfoResultOutput) ToGetInfoResultOutputWithContext(ctx context.Contex
 	return o
 }
 
+func (o GetInfoResultOutput) ApiRevision() pulumi.IntOutput {
+	return o.ApplyT(func(v GetInfoResult) int { return v.ApiRevision }).(pulumi.IntOutput)
+}
+
 func (o GetInfoResultOutput) AuthModules() pulumi.StringArrayOutput {
 	return o.ApplyT(func(v GetInfoResult) []string { return v.AuthModules }).(pulumi.StringArrayOutput)
 }
 
-func (o GetInfoResultOutput) ConfigPersistence() pulumi.BoolOutput {
-	return o.ApplyT(func(v GetInfoResult) bool { return v.ConfigPersistence }).(pulumi.BoolOutput)
+func (o GetInfoResultOutput) ConfigGeneration() pulumi.IntOutput {
+	return o.ApplyT(func(v GetInfoResult) int { return v.ConfigGeneration }).(pulumi.IntOutput)
 }
 
-func (o GetInfoResultOutput) ConfigVersion() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.ConfigVersion }).(pulumi.IntOutput)
+func (o GetInfoResultOutput) CryptoValidatedMode() pulumi.BoolOutput {
+	return o.ApplyT(func(v GetInfoResult) bool { return v.CryptoValidatedMode }).(pulumi.BoolOutput)
+}
+
+func (o GetInfoResultOutput) CryptoValidation() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v GetInfoResult) *string { return v.CryptoValidation }).(pulumi.StringPtrOutput)
+}
+
+func (o GetInfoResultOutput) DeploymentId() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v GetInfoResult) *string { return v.DeploymentId }).(pulumi.StringPtrOutput)
 }
 
 func (o GetInfoResultOutput) HookPlugins() pulumi.StringArrayOutput {
@@ -110,28 +124,24 @@ func (o GetInfoResultOutput) Id() pulumi.StringOutput {
 	return o.ApplyT(func(v GetInfoResult) string { return v.Id }).(pulumi.StringOutput)
 }
 
-func (o GetInfoResultOutput) Models() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.Models }).(pulumi.IntOutput)
+func (o GetInfoResultOutput) Incarnation() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v GetInfoResult) *string { return v.Incarnation }).(pulumi.StringPtrOutput)
 }
 
-func (o GetInfoResultOutput) Pools() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.Pools }).(pulumi.IntOutput)
+func (o GetInfoResultOutput) NodeId() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v GetInfoResult) *string { return v.NodeId }).(pulumi.StringPtrOutput)
 }
 
-func (o GetInfoResultOutput) Providers() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.Providers }).(pulumi.IntOutput)
-}
-
-func (o GetInfoResultOutput) StartedAt() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.StartedAt }).(pulumi.IntOutput)
-}
-
-func (o GetInfoResultOutput) UptimeSeconds() pulumi.IntOutput {
-	return o.ApplyT(func(v GetInfoResult) int { return v.UptimeSeconds }).(pulumi.IntOutput)
+func (o GetInfoResultOutput) StartedAtMs() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v GetInfoResult) *int { return v.StartedAtMs }).(pulumi.IntPtrOutput)
 }
 
 func (o GetInfoResultOutput) Version() pulumi.StringOutput {
 	return o.ApplyT(func(v GetInfoResult) string { return v.Version }).(pulumi.StringOutput)
+}
+
+func (o GetInfoResultOutput) WarningCodes() pulumi.StringArrayOutput {
+	return o.ApplyT(func(v GetInfoResult) []string { return v.WarningCodes }).(pulumi.StringArrayOutput)
 }
 
 func (o GetInfoResultOutput) WeightedFloor() pulumi.BoolOutput {

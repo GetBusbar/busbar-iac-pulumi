@@ -114,12 +114,8 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
                 "Config" => &[("Document", "document", "pulumi.StringPtrOutput")],
                 "Hook" => &[("Settings", "settings", "pulumi.StringPtrOutput")],
                 "VirtualKey" => &[
-                    (
-                        "AwsSecretAccessKey",
-                        "awsSecretAccessKey",
-                        "pulumi.StringPtrOutput",
-                    ),
-                    ("Secret", "secret", "pulumi.StringPtrOutput"),
+                    ("IssuedSecret", "issuedSecret", "pulumi.StringPtrOutput"),
+                    ("Token", "token", "pulumi.StringPtrOutput"),
                 ],
                 _ => &[],
             };
@@ -256,7 +252,7 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
     for (filename, keys) in [
         ("config_.ts", &["document"][..]),
         ("hook.ts", &["settings"][..]),
-        ("virtualKey.ts", &["awsSecretAccessKey", "secret"][..]),
+        ("virtualKey.ts", &["issuedSecret", "token"][..]),
     ] {
         let resource_path = directory.join(filename);
         let mut resource = read(&resource_path)?;
@@ -425,7 +421,7 @@ pub fn prepare_python(directory: &Path) -> Result<(), String> {
     for (filename, keys) in [
         ("config_.py", &["document"][..]),
         ("hook.py", &["settings"][..]),
-        ("virtual_key.py", &["aws_secret_access_key", "secret"][..]),
+        ("virtual_key.py", &["issued_secret", "token"][..]),
     ] {
         let resource_path = directory.join("pulumi_busbar").join(filename);
         let mut resource = read(&resource_path)?;

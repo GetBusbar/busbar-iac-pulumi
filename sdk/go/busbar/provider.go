@@ -26,7 +26,7 @@ type Provider struct {
 	ClientKeyPem pulumi.StringPtrOutput `pulumi:"clientKeyPem"`
 	// Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
 	Endpoint pulumi.StringPtrOutput `pulumi:"endpoint"`
-	// Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+	// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 	Token pulumi.StringPtrOutput `pulumi:"token"`
 }
 
@@ -82,7 +82,7 @@ type providerArgs struct {
 	Endpoint *string `pulumi:"endpoint"`
 	// Skip TLS certificate verification. Development only; never use against production.
 	Insecure *bool `pulumi:"insecure"`
-	// Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+	// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 	Token *string `pulumi:"token"`
 }
 
@@ -98,7 +98,7 @@ type ProviderArgs struct {
 	Endpoint pulumi.StringPtrInput
 	// Skip TLS certificate verification. Development only; never use against production.
 	Insecure pulumi.BoolPtrInput
-	// Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+	// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 	Token pulumi.StringPtrInput
 }
 
@@ -182,7 +182,7 @@ func (o ProviderOutput) Endpoint() pulumi.StringPtrOutput {
 	return o.ApplyT(func(v *Provider) pulumi.StringPtrOutput { return v.Endpoint }).(pulumi.StringPtrOutput)
 }
 
-// Operator admin token, sent as the x-admin-token header. May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
+// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 func (o ProviderOutput) Token() pulumi.StringPtrOutput {
 	return o.ApplyT(func(v *Provider) pulumi.StringPtrOutput { return v.Token }).(pulumi.StringPtrOutput)
 }
