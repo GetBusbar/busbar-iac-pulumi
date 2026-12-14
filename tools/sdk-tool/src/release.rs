@@ -1241,13 +1241,15 @@ impl<R: Runner> Release<R> {
         }
 
         // gh api uses explicit REST paths and --hostname in place of --repo.
-        // Preflight every existing asset before changing the release.
+        // Preflight every existing asset before changing the release, keeping
+        // each comparison download on the same staging volume as the snapshot.
+        let download_root = staged.path().parent().unwrap_or_else(|| staged.path());
         for (name, asset) in &metadata.assets {
             if asset.state == "starter" {
                 continue;
             }
-            let download = TempDir::new("busbar-release-download-")
-                .map_err(|error| Error::Failure(error.to_string()))?;
+            let download = TempDir::in_directory(download_root, ".busbar-release-download-")
+                .map_err(|error| failure(download_root, error))?;
             let path = download.path().join(name);
             let endpoint = format!("repos/{repo}/releases/assets/{}", asset.id);
             let mut command = self.command(
@@ -1349,13 +1351,24 @@ pub fn cli<R: Runner>(
 ) -> i32 {
     let mut positional: Vec<&str> = Vec::new();
     let mut destination = PathBuf::from("dist/provider");
+    let mut destination_set = false;
     let mut github_repository = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_ref();
         if arg == "--destination" {
             match args.get(index + 1) {
-                Some(value) => destination = PathBuf::from(value.as_ref()),
+                Some(value) if value.as_ref().as_encoded_bytes().starts_with(b"-") => {
+                    let _ = writeln!(
+                        err,
+                        "{USAGE}\nrelease: error: argument --destination: expected a directory path (use --destination=... for paths starting with '-')"
+                    );
+                    return 2;
+                }
+                Some(value) => {
+                    destination = PathBuf::from(value.as_ref());
+                    destination_set = true;
+                }
                 None => {
                     let _ = writeln!(
                         err,
@@ -1371,6 +1384,7 @@ pub fn cli<R: Runner>(
             let Some(value) = args
                 .get(index + 1)
                 .and_then(|value| value.as_ref().to_str())
+                .filter(|value| !value.starts_with('-'))
             else {
                 let _ = writeln!(
                     err,
@@ -1390,6 +1404,7 @@ pub fn cli<R: Runner>(
         } else if let Some(bytes) = arg.as_encoded_bytes().strip_prefix(b"--destination=") {
             // The ASCII prefix ends at an encoded character boundary.
             destination = PathBuf::from(unsafe { OsStr::from_encoded_bytes_unchecked(bytes) });
+            destination_set = true;
         } else if let Some(text) = arg.to_str() {
             positional.push(text);
         } else {
@@ -1422,6 +1437,13 @@ pub fn cli<R: Runner>(
             return 2;
         }
     };
+    if destination_set && !matches!(action, "archives" | "publish-provider") {
+        let _ = writeln!(
+            err,
+            "{USAGE}\nrelease: error: --destination requires archives or publish-provider"
+        );
+        return 2;
+    }
     if github_repository.is_some() && action != "publish-provider" {
         let _ = writeln!(
             err,
