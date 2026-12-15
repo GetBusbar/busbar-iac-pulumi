@@ -33,11 +33,14 @@ import (
 //		pulumi.Run(func(ctx *pulumi.Context) error {
 //			tmpJSON0, err := json.Marshal(map[string]interface{}{
 //				"config": map[string]interface{}{
-//					"models": map[string]interface{}{
-//						"claude-sonnet": map[string]interface{}{
-//							"provider":       "anthropic",
-//							"max_concurrent": 8,
-//							"max_requests":   -1,
+//					"config_version": 1,
+//					"pools": map[string]interface{}{
+//						"models": map[string]interface{}{
+//							"claude-sonnet": map[string]interface{}{
+//								"provider":       "anthropic",
+//								"max_concurrent": 8,
+//								"max_requests":   -1,
+//							},
 //						},
 //					},
 //					"providers": map[string]interface{}{
@@ -50,8 +53,8 @@ import (
 //					"identity-providers": map[string]interface{}{
 //						"admin-tokens": map[string]interface{}{
 //							"module": "admin-tokens",
-//							"token": map[string]interface{}{
-//								"env": "BUSBAR_ADMIN_TOKEN",
+//							"settings": map[string]interface{}{
+//								"sha256": "${BUSBAR_ADMIN_TOKEN_SHA256}",
 //							},
 //						},
 //					},

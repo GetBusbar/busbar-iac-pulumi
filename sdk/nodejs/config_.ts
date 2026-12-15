@@ -22,11 +22,14 @@ import * as utilities from "./utilities";
  * // no-op on the gateway (there is no "unapply"); it only drops Terraform's tracking.
  * const running = new busbar.Config("running", {document: JSON.stringify({
  *     config: {
- *         models: {
- *             "claude-sonnet": {
- *                 provider: "anthropic",
- *                 max_concurrent: 8,
- *                 max_requests: -1,
+ *         config_version: 1,
+ *         pools: {
+ *             models: {
+ *                 "claude-sonnet": {
+ *                     provider: "anthropic",
+ *                     max_concurrent: 8,
+ *                     max_requests: -1,
+ *                 },
  *             },
  *         },
  *         providers: {
@@ -39,8 +42,8 @@ import * as utilities from "./utilities";
  *         "identity-providers": {
  *             "admin-tokens": {
  *                 module: "admin-tokens",
- *                 token: {
- *                     env: "BUSBAR_ADMIN_TOKEN",
+ *                 settings: {
+ *                     sha256: "${BUSBAR_ADMIN_TOKEN_SHA256}",
  *                 },
  *             },
  *         },
