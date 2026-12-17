@@ -76,7 +76,7 @@ fn ci_runs_every_check_and_fails_fast() {
     std::fs::create_dir(fixture.join("sdk/nodejs")).unwrap();
     write(
         &fixture.join("sdk/nodejs/package.json"),
-        r#"{"version":"${VERSION}"}"#,
+        r#"{"version":"0.0.1"}"#,
     );
     write(
         &fixture.join("ci/nodejs-package-lock.json"),
@@ -144,7 +144,7 @@ count=$(wc -l < "$LOG" | tr -d ' ')
         );
         assert_eq!(
             read(&fixture.join("sdk/nodejs/package.json")),
-            r#"{"version":"${VERSION}"}"#
+            r#"{"version":"0.0.1"}"#
         );
         assert!(
             !fixture.join("sdk/nodejs/package-lock.json").exists(),
@@ -183,15 +183,13 @@ fn untracked_generated_source_fails_drift() {
     let temporary = temp();
     let directory = temporary.path();
     let drift = || {
-        Command::new("sh")
+        let mut command = Command::new("sh");
+        command
             .args(["-ec", script.as_str()])
             .current_dir(directory)
-            .envs(git_env())
-            .envs(identity)
-            .output()
-            .unwrap()
-            .status
-            .success()
+            .envs(identity);
+        isolate_git(&mut command);
+        command.output().unwrap().status.success()
     };
     git(directory, &["init", "-q"]);
     assert!(drift());
@@ -201,13 +199,13 @@ fn untracked_generated_source_fails_drift() {
     );
     assert!(!drift(), "new generated source must fail drift");
     git(directory, &["add", "newResource.ts"]);
-    let commit = Command::new("git")
+    let mut commit_cmd = Command::new("git");
+    commit_cmd
         .args(["commit", "-qm", "generated"])
         .current_dir(directory)
-        .envs(git_env())
-        .envs(identity)
-        .status()
-        .unwrap();
+        .envs(identity);
+    isolate_git(&mut commit_cmd);
+    let commit = commit_cmd.status().unwrap();
     assert!(commit.success());
     assert!(drift());
     write(
@@ -275,6 +273,14 @@ fn examples_and_literal_identifiers_survive_generation() {
     assert!(description.contains("busbar.GetInfo(ctx)"));
     assert!(description.contains("pulumi.String(current.Version)"));
     assert!(description.contains("pulumi.ToStringArray(current.AuthModules)"));
+
+    for relative in ["sdk/nodejs/hook.ts", "sdk/go/busbar/hook.go"] {
+        let hook_doc = read(&root.join(relative));
+        assert!(hook_doc.contains("get_hooks"), "{relative}");
+        assert!(hook_doc.contains("post_hooks"), "{relative}");
+        assert!(!hook_doc.contains("getHooks"), "{relative}");
+        assert!(!hook_doc.contains("postHooks"), "{relative}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +289,16 @@ fn examples_and_literal_identifiers_survive_generation() {
 
 fn package() -> Value {
     read_json(&root().join("sdk/nodejs/package.json"))
+}
+
+#[test]
+fn node_package_version_is_valid_semver() {
+    let package = package();
+    let version = at(&package, &["version"]).as_str().unwrap();
+    assert!(
+        version_triple(version).is_some(),
+        "sdk/nodejs/package.json version must be valid semver, got {version:?}"
+    );
 }
 
 fn version_triple(text: &str) -> Option<(u64, u64, u64)> {
@@ -388,6 +404,26 @@ fn creation_only_credentials_can_be_absent() {
 }
 
 #[test]
+fn virtual_key_credentials_are_secret_in_schema() {
+    let schema = schema();
+    let vk = at(&schema, &["resources", "busbar:index/virtualKey:VirtualKey"]);
+    for properties in [
+        at(vk, &["properties"]),
+        at(vk, &["stateInputs", "properties"]),
+    ] {
+        for name in ["issuedSecret", "token"] {
+            assert_eq!(
+                at(properties, &[name])
+                    .get("secret")
+                    .and_then(Value::as_bool),
+                Some(true),
+                "VirtualKey.{name} must be secret"
+            );
+        }
+    }
+}
+
+#[test]
 fn generated_packages_use_the_getbusbar_plugin_server() {
     let root = root();
     let server = "github://api.github.com/getbusbar";
@@ -433,6 +469,41 @@ fn python_generator_uses_release_version() {
     assert_eq!(
         python.get("respectSchemaVersion").and_then(Value::as_bool),
         Some(true)
+    );
+}
+
+#[test]
+fn nodejs_generator_uses_release_version() {
+    let schema = schema();
+    let nodejs = at(&schema, &["language", "nodejs"]);
+    assert_eq!(
+        nodejs.get("respectSchemaVersion").and_then(Value::as_bool),
+        Some(true)
+    );
+}
+
+#[test]
+fn config_yaml_example_escapes_env_placeholder() {
+    let schema = schema();
+    let description = at(
+        &schema,
+        &["resources", "busbar:index/config:Config", "description"],
+    )
+    .as_str()
+    .unwrap();
+    let (_, yaml_and_after) = description
+        .split_once("```yaml\n")
+        .expect("Config yaml example");
+    let (yaml_block, _) = yaml_and_after
+        .split_once("\n```")
+        .expect("Config yaml example closing fence");
+    assert!(
+        yaml_block.contains("sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        "{yaml_block}"
+    );
+    assert!(
+        !yaml_block.contains("sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        "{yaml_block}"
     );
 }
 

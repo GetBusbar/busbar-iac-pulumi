@@ -107,6 +107,14 @@ pub fn have(program: &str) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+pub const ISOLATED_GIT_ENV_VARS: [&str; 5] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+];
+
 /// Environment that keeps fixture repositories free of developer config, hooks and ignores.
 pub fn git_env() -> Vec<(String, String)> {
     [
@@ -121,13 +129,25 @@ pub fn git_env() -> Vec<(String, String)> {
     .collect()
 }
 
+pub fn git_env_remove() -> Vec<String> {
+    ISOLATED_GIT_ENV_VARS
+        .iter()
+        .map(|key| (*key).to_string())
+        .collect()
+}
+
+pub fn isolate_git(command: &mut Command) -> &mut Command {
+    for key in ISOLATED_GIT_ENV_VARS {
+        command.env_remove(key);
+    }
+    command.envs(git_env())
+}
+
 pub fn git(directory: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(directory)
-        .envs(git_env())
-        .output()
-        .expect("git");
+    let mut command = Command::new("git");
+    command.args(args).current_dir(directory);
+    isolate_git(&mut command);
+    let output = command.output().expect("git");
     assert!(
         output.status.success(),
         "git {args:?}: {}",

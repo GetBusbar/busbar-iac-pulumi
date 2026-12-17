@@ -1,6 +1,7 @@
 package busbar
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfbridge"
+	"github.com/pulumi/pulumi/pkg/v3/codegen/schema"
 )
 
 func TestGeneratedDocumentationInputs(t *testing.T) {
@@ -102,5 +104,110 @@ func TestCommittedSchemaHasNoEmphasisCorruptedIdentifiers(t *testing.T) {
 	}
 	if match := regexp.MustCompile(`[a-z]\*[a-z]+`).Find(schema); match != nil {
 		t.Fatalf("schema renders a snake_case identifier as emphasis: %q", match)
+	}
+}
+
+func TestGeneratedDocumentationPreservesAdminVerbs(t *testing.T) {
+	for _, test := range []struct{ input, want string }{
+		{
+			"Creating a hook requires the get_hooks and post_hooks admin verbs.",
+			`Creating a hook requires the get\_hooks and post\_hooks admin verbs.`,
+		},
+		{
+			"Requires get_hooks, config_generation and config_generation.",
+			"Requires `get\\_hooks`?"[:0] + `Requires get\_hooks, ` + "`config_generation`" + ` and ` + "`config_generation`.",
+		},
+		{
+			"Requires get_hooks and `post_hooks`.",
+			`Requires get\_hooks and ` + "`post_hooks`.",
+		},
+	} {
+		output, err := prepareUpstreamDocs("hook.md", []byte(test.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(output) != test.want {
+			t.Errorf("prepareUpstreamDocs(%q) = %q; want %q", test.input, output, test.want)
+		}
+		// Must be idempotent on repeated calls.
+		second, err := prepareUpstreamDocs("hook.md", output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(second) != test.want {
+			t.Errorf("second prepareUpstreamDocs(%q) = %q; want %q", output, second, test.want)
+		}
+	}
+
+	// Verify SchemaPostProcessor + Pulumi's Markdown doc interpreter produce literal backticked verb names.
+	const token = "busbar:index/hook:Hook"
+	spec := schema.PackageSpec{
+		Name: "test",
+		Resources: map[string]schema.ResourceSpec{
+			token: {ObjectTypeSpec: schema.ObjectTypeSpec{
+				Description: `Creating a hook requires the get\_hooks and post\_hooks admin verbs.`,
+			}},
+		},
+	}
+	Provider().SchemaPostProcessor(&spec)
+	if got := spec.Resources[token].Description; got != "Creating a hook requires the `get_hooks` and `post_hooks` admin verbs." {
+		t.Fatalf("SchemaPostProcessor = %q", got)
+	}
+	pkg, _, err := schema.BindSpec(spec, schema.NewPluginLoader(nil), schema.ValidationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := pkg.InterpretPulumiRefs(
+		spec.Resources[token].Description,
+		func(schema.DocRef) (string, bool) { return "", false },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rendered != "Creating a hook requires the `get_hooks` and `post_hooks` admin verbs." {
+		t.Fatalf("InterpretPulumiRefs = %q", rendered)
+	}
+}
+
+func TestCommittedHookDocsPreserveAdminVerbs(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec schema.PackageSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	hookDesc := spec.Resources["busbar:index/hook:Hook"].Description
+	if strings.Contains(hookDesc, "getHooks") || strings.Contains(hookDesc, "postHooks") {
+		t.Fatalf("Hook description camel-cased admin verbs: %s", hookDesc)
+	}
+	for _, verb := range []string{"`get_hooks`", "`post_hooks`"} {
+		if !strings.Contains(hookDesc, verb) {
+			t.Fatalf("Hook description missing %q", verb)
+		}
+	}
+
+	for _, path := range []string{
+		filepath.Join("..", "sdk", "nodejs", "hook.ts"),
+		filepath.Join("..", "sdk", "go", "busbar", "hook.go"),
+		filepath.Join("..", "sdk", "python", "pulumi_busbar", "hook.py"),
+	} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(text)
+		if strings.Contains(s, "getHooks") || strings.Contains(s, "postHooks") {
+			t.Errorf("%s contains camel-cased admin verbs", path)
+		}
+		for _, verb := range []string{"get_hooks", "post_hooks"} {
+			if !strings.Contains(s, verb) {
+				t.Errorf("%s missing literal admin verb %q", path, verb)
+			}
+		}
+		if strings.Contains(s, `get\_hooks`) || strings.Contains(s, `post\_hooks`) {
+			t.Errorf("%s leaked backslash escape", path)
+		}
 	}
 }

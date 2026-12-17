@@ -21,6 +21,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 
 	tfpf "github.com/GetBusbar/terraform-provider-busbar/shim/busbarshim"
 	pf "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/pf/tfbridge"
@@ -141,14 +142,22 @@ func Provider() tfbridge.ProviderInfo {
 			// MarkAsOptional applies to both sides of the schema. Config still
 			// needs its full document on create even though reads can omit it.
 			const token = "busbar:index/config:Config"
-			if config, ok := spec.Resources[token]; ok && !slices.Contains(config.RequiredInputs, "document") {
-				config.RequiredInputs = append(config.RequiredInputs, "document")
-				slices.Sort(config.RequiredInputs)
+			if config, ok := spec.Resources[token]; ok {
+				if !slices.Contains(config.RequiredInputs, "document") {
+					config.RequiredInputs = append(config.RequiredInputs, "document")
+					slices.Sort(config.RequiredInputs)
+				}
+				config.Description = escapeYAMLExamplePlaceholders(config.Description)
 				spec.Resources[token] = config
+			}
+			for tok, res := range spec.Resources {
+				res.Description = restoreLiteralSnakeIdentifiers(res.Description)
+				spec.Resources[tok] = res
 			}
 		},
 		JavaScript: &tfbridge.JavaScriptInfo{
-			PackageName: "@getbusbar/pulumi-busbar",
+			PackageName:          "@getbusbar/pulumi-busbar",
+			RespectSchemaVersion: true,
 			DevDependencies: map[string]string{
 				"@types/node": "^18",
 			},
@@ -193,6 +202,65 @@ func rejectExplicitEmptyCredentials(vars resource.PropertyMap, _ shim.ResourceCo
 	return nil
 }
 
+// literalSnakeIdentifiers are non-property snake_case identifiers (such as
+// gateway admin verbs) that must keep their literal names instead of being
+// backticked and camel-cased by the bridge's docs fixup.
+var literalSnakeIdentifiers = map[string]bool{
+	"get_hooks":  true,
+	"post_hooks": true,
+}
+
+func restoreLiteralSnakeIdentifiers(description string) string {
+	for ident := range literalSnakeIdentifiers {
+		escaped := strings.ReplaceAll(ident, "_", `\_`)
+		description = strings.ReplaceAll(description, escaped, "`"+ident+"`")
+	}
+	return description
+}
+
+func escapeYAMLExamplePlaceholders(description string) string {
+	const placeholder = "${BUSBAR_ADMIN_TOKEN_SHA256}"
+	const escaped = "$${BUSBAR_ADMIN_TOKEN_SHA256}"
+	lines := strings.Split(description, "\n")
+	inYAML := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inYAML {
+			if trimmed == "```yaml" || strings.HasPrefix(trimmed, "```yaml ") {
+				inYAML = true
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") {
+			inYAML = false
+			continue
+		}
+		if strings.Contains(line, placeholder) {
+			lines[i] = replaceUnescapedPlaceholder(line, placeholder, escaped)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func replaceUnescapedPlaceholder(line, placeholder, escaped string) string {
+	var out strings.Builder
+	rest := line
+	for {
+		idx := strings.Index(rest, placeholder)
+		if idx < 0 {
+			out.WriteString(rest)
+			return out.String()
+		}
+		if idx > 0 && rest[idx-1] == '$' {
+			out.WriteString(rest[:idx+len(placeholder)])
+		} else {
+			out.WriteString(rest[:idx])
+			out.WriteString(escaped)
+		}
+		rest = rest[idx+len(placeholder):]
+	}
+}
+
 // snakeIdentifiers matches whole identifiers with an internal underscore, never part of a longer one.
 var snakeIdentifiers = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b`)
 
@@ -225,7 +293,9 @@ func isAlphanumeric(b byte) bool {
 // Markdown can pair into emphasis (config_generation ... config_generation
 // would read config*generation). Lines with a single underscore are left
 // alone because the bridge rewrites quoted names into language-specific
-// property names.
+// property names. Non-property identifiers in literalSnakeIdentifiers are
+// escaped instead of backticked so neither Markdown emphasis nor property
+// renaming alters them.
 func quoteSnakeIdentifiers(line []byte) []byte {
 	// Text between alternate backtick runs is an inline code span; leave spans as written.
 	runs := backtickRuns.FindAllIndex(line, -1)
@@ -237,12 +307,18 @@ func quoteSnakeIdentifiers(line []byte) []byte {
 	}
 	segments = append(segments, line[start:])
 	underscores := 0
+	hasLiteral := false
 	for k := 0; k < len(segments); k += 2 {
 		for _, match := range quotableIdentifiers(segments[k]) {
-			underscores += bytes.Count(segments[k][match[0]:match[1]], []byte("_"))
+			ident := segments[k][match[0]:match[1]]
+			if literalSnakeIdentifiers[string(ident)] {
+				hasLiteral = true
+				continue
+			}
+			underscores += bytes.Count(ident, []byte("_"))
 		}
 	}
-	if underscores < 2 {
+	if underscores < 2 && !hasLiteral {
 		return line
 	}
 	var edited []byte
@@ -250,10 +326,19 @@ func quoteSnakeIdentifiers(line []byte) []byte {
 		if k%2 == 0 {
 			last := 0
 			for _, match := range quotableIdentifiers(segment) {
+				ident := segment[match[0]:match[1]]
+				isLiteral := literalSnakeIdentifiers[string(ident)]
+				if !isLiteral && underscores < 2 {
+					continue
+				}
 				edited = append(edited, segment[last:match[0]]...)
-				edited = append(edited, '`')
-				edited = append(edited, segment[match[0]:match[1]]...)
-				edited = append(edited, '`')
+				if isLiteral {
+					edited = append(edited, bytes.ReplaceAll(ident, []byte("_"), []byte(`\_`))...)
+				} else {
+					edited = append(edited, '`')
+					edited = append(edited, ident...)
+					edited = append(edited, '`')
+				}
 				last = match[1]
 			}
 			segment = segment[last:]

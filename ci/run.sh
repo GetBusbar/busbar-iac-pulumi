@@ -30,15 +30,8 @@ command -v npm >/dev/null || { echo "npm is required on the CI runner" >&2; exit
     fi
     cleanup_nodejs() {
         rm -f package-lock.json
-        if [ -f package.json.ci-backup ]; then
-            mv package.json.ci-backup package.json
-        fi
     }
     trap cleanup_nodejs EXIT
-    if grep -Fq '"${VERSION}"' package.json; then
-        cp package.json package.json.ci-backup
-        sed 's/"[$]{VERSION}"/"0.0.0"/' package.json.ci-backup > package.json
-    fi
     cp "$lockfile" package-lock.json
     npm ci --include=dev --ignore-scripts --no-audit --no-fund
     npm test

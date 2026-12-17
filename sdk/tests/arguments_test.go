@@ -74,6 +74,12 @@ type budgetMocks struct {
 }
 
 func (m *budgetMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if args.TypeToken == "busbar:index/virtualKey:VirtualKey" {
+		secrets := args.RegisterRPC.GetAdditionalSecretOutputs()
+		if !slices.Contains(secrets, "issuedSecret") || !slices.Contains(secrets, "token") {
+			return "", nil, fmt.Errorf("virtual key additional secret outputs = %v, want issuedSecret and token", secrets)
+		}
+	}
 	if args.Name == "grouped" {
 		m.registrations.Add(1)
 		if args.TypeToken != "busbar:index/virtualKey:VirtualKey" {
@@ -240,6 +246,20 @@ func TestHookConstructorsPreserveOptionBackingArray(t *testing.T) {
 	}
 }
 
+type virtualKeyArgumentMocks struct {
+	argumentMocks
+}
+
+func (virtualKeyArgumentMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if args.TypeToken == "busbar:index/virtualKey:VirtualKey" {
+		secrets := args.RegisterRPC.GetAdditionalSecretOutputs()
+		if !slices.Contains(secrets, "issuedSecret") || !slices.Contains(secrets, "token") {
+			return "", nil, fmt.Errorf("virtual key additional secret outputs = %v, want issuedSecret and token", secrets)
+		}
+	}
+	return args.Name, args.Inputs, nil
+}
+
 func TestVirtualKeyConstructorsPreserveOptionBackingArray(t *testing.T) {
 	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
 		options := make([]pulumi.ResourceOption, 1, 4)
@@ -260,7 +280,7 @@ func TestVirtualKeyConstructorsPreserveOptionBackingArray(t *testing.T) {
 			}
 		}
 		return nil
-	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	}, pulumi.WithMocks("project", "stack", virtualKeyArgumentMocks{}))
 	if err != nil {
 		t.Fatal(err)
 	}
