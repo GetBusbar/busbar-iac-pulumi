@@ -3,11 +3,11 @@
 mod common;
 
 use common::*;
-use sdk_tool::archive::{Member, write_tar_gz};
+use sdk_tool::archive::{write_tar_gz, Member};
 use sdk_tool::json::{self, Value};
 use sdk_tool::release::{
-    ASSET_CHUNK_SIZE, Cmd, Error, Release, Runner, System, TARGETS, archive_name, checksum_line,
-    cli, validate_version,
+    archive_name, checksum_line, cli, validate_version, Cmd, Error, Release, Runner, System,
+    ASSET_CHUNK_SIZE, TARGETS,
 };
 use sdk_tool::sha256;
 
@@ -278,13 +278,12 @@ fn sdk_tag_commits_versioned_sources_and_never_moves_existing_tag() {
             .and_then(Value::as_str),
         Some("0.2.0")
     );
-    assert!(
-        f.git(&[
+    assert!(f
+        .git(&[
             "show",
             &format!("{remote}:sdk/go/busbar/internal/pulumiVersion.go")
         ])
-        .contains("semver.MustParse(\"0.2.0\")")
-    );
+        .contains("semver.MustParse(\"0.2.0\")"));
     let expected = Value::Object(vec![
         ("name".to_string(), Value::str("busbar")),
         (
@@ -704,11 +703,10 @@ fn provider_publication_checks_every_existing_asset_before_upload() {
                 return ok(&provider_metadata(std::slice::from_ref(name), true, false));
             }
             if let Some(path) = &cmd.stdout_file {
-                assert!(
-                    cmd.args
-                        .iter()
-                        .any(|arg| arg.ends_with("/releases/assets/100"))
-                );
+                assert!(cmd
+                    .args
+                    .iter()
+                    .any(|arg| arg.ends_with("/releases/assets/100")));
                 fs::write(path, &payload).unwrap();
                 return ok("");
             }
@@ -1210,6 +1208,7 @@ fn sdk_publication_checks_and_uses_the_push_url() {
     f.git(&["remote", "set-url", "--push", "origin", mirror]);
     let other = f.temporary.path().join("other.git");
     let other = other.to_str().unwrap();
+    git(f.temporary.path(), &["init", "--bare", "-q", other]);
     f.git(&["config", "remote.sdk-tool-publish-0.url", other]);
     f.git(&["config", "remote.sdk-tool-publish-0.pushurl", other]);
     f.git(&["config", &format!("url.{other}.pushInsteadOf"), mirror]);
@@ -1240,15 +1239,13 @@ fn sdk_publication_checks_and_uses_the_push_url() {
 
     f.git(&["push", "-q", "origin", "refs/tags/v0.2.0"]);
     let published = release.publish_sdk("0.2.0").unwrap();
-    assert!(
-        f.git(&["ls-remote", mirror, "refs/tags/sdk/v0.2.0"])
-            .starts_with(&published)
-    );
+    assert!(f
+        .git(&["ls-remote", mirror, "refs/tags/sdk/v0.2.0"])
+        .starts_with(&published));
     for elsewhere in [original_fetch.as_str(), other] {
-        assert!(
-            f.git(&["ls-remote", elsewhere, "refs/tags/sdk/v0.2.0"])
-                .is_empty()
-        );
+        assert!(f
+            .git(&["ls-remote", elsewhere, "refs/tags/sdk/v0.2.0"])
+            .is_empty());
     }
 }
 
@@ -1313,6 +1310,7 @@ fn sdk_publication_rejects_a_second_instead_of_rewrite() {
     let resolved = resolved.to_str().unwrap();
     let other = f.temporary.path().join("other.git");
     let other = other.to_str().unwrap();
+    git(f.temporary.path(), &["init", "--bare", "-q", other]);
     f.git(&["config", &format!("url.{resolved}.insteadOf"), &origin]);
     f.git(&["config", &format!("url.{other}.insteadOf"), resolved]);
 
@@ -1576,7 +1574,7 @@ fn archives_reject_uncommitted_provider_sources() {
     let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
     f.write(
         "provider/cmd/pulumi-resource-busbar/schema-embed.json",
-        r#"{"name":"busbar","resources":{"regenerated":{}}}"#,
+        r#"{"name":"busbar","provider":{},"resources":{"busbar:index/config:Config":{},"busbar:index/hook:Hook":{},"busbar:index/virtualKey:VirtualKey":{},"regenerated":{}},"functions":{"busbar:index/getInfo:getInfo":{}}}"#,
     );
     release.archives("0.2.0", &f.root.join("dist")).unwrap();
     assert_eq!(builds.get(), 6);
@@ -2387,7 +2385,7 @@ fn archives_reject_mid_build_source_and_head_changes() {
                     } else {
                         f.write(
                             "provider/cmd/pulumi-resource-busbar/schema-embed.json",
-                            r#"{"name":"busbar","resources":{"busbar:index:Changed":{}}}"#,
+                            r#"{"name":"busbar","provider":{},"resources":{"busbar:index/config:Config":{},"busbar:index/hook:Hook":{},"busbar:index/virtualKey:VirtualKey":{},"busbar:index:Changed":{}},"functions":{"busbar:index/getInfo:getInfo":{}}}"#,
                         );
                     }
                 }
