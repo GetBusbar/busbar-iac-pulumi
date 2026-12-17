@@ -85,6 +85,9 @@ export class Config extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     public static get(name: string, id: pulumi.Input<pulumi.ID>, state?: ConfigState, opts?: pulumi.CustomResourceOptions): Config {
+        if (!id) {
+            throw new Error("Config.get requires a non-empty id");
+        }
         return new Config(name, <any>state, { ...opts, id: id });
     }
 
@@ -125,13 +128,13 @@ export class Config extends pulumi.CustomResource {
         if (opts.id) {
             const state = argsOrState as ConfigState | undefined;
             resourceInputs["configVersion"] = state?.configVersion;
-            resourceInputs["document"] = state?.document ? pulumi.secret(state.document) : undefined;
+            resourceInputs["document"] = state?.document === undefined ? undefined : pulumi.secret(state.document);
         } else {
             const args = argsOrState as ConfigArgs | undefined;
             if (args?.document === undefined && !opts.urn) {
                 throw new Error("Missing required property 'document'");
             }
-            resourceInputs["document"] = args?.document ? pulumi.secret(args.document) : undefined;
+            resourceInputs["document"] = args?.document === undefined ? undefined : pulumi.secret(args.document);
             resourceInputs["configVersion"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);

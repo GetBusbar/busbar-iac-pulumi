@@ -49,6 +49,9 @@ export class Hook extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     public static get(name: string, id: pulumi.Input<pulumi.ID>, state?: HookState, opts?: pulumi.CustomResourceOptions): Hook {
+        if (!id) {
+            throw new Error("Hook.get requires a non-empty id");
+        }
         return new Hook(name, <any>state, { ...opts, id: id });
     }
 
@@ -154,7 +157,7 @@ export class Hook extends pulumi.CustomResource {
             resourceInputs["phase"] = state?.phase;
             resourceInputs["priority"] = state?.priority;
             resourceInputs["prompt"] = state?.prompt;
-            resourceInputs["settings"] = state?.settings ? pulumi.secret(state.settings) : undefined;
+            resourceInputs["settings"] = state?.settings === undefined ? undefined : pulumi.secret(state.settings);
             resourceInputs["socket"] = state?.socket;
             resourceInputs["timeoutMs"] = state?.timeoutMs;
             resourceInputs["user"] = state?.user;
@@ -177,7 +180,7 @@ export class Hook extends pulumi.CustomResource {
             resourceInputs["phase"] = args?.phase;
             resourceInputs["priority"] = args?.priority;
             resourceInputs["prompt"] = args?.prompt;
-            resourceInputs["settings"] = args?.settings ? pulumi.secret(args.settings) : undefined;
+            resourceInputs["settings"] = args?.settings === undefined ? undefined : pulumi.secret(args.settings);
             resourceInputs["socket"] = args?.socket;
             resourceInputs["timeoutMs"] = args?.timeoutMs;
             resourceInputs["user"] = args?.user;

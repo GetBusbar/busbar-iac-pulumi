@@ -165,8 +165,17 @@ fn skip_exact<R: Read>(reader: &mut R, mut remaining: u64) -> Result<(), String>
     Ok(())
 }
 
-fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<(), String> {
+/// Bytes kept from the start of each member: enough for executable headers.
+const HEAD: usize = 4096;
+
+struct Entry {
+    name: String,
+    head: Vec<u8>,
+}
+
+fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<Vec<Entry>, String> {
     let mut seen = Vec::new();
+    let mut entries = Vec::new();
     let mut ended = false;
     while let Some(header) = read_block(reader)? {
         if header.iter().all(|&byte| byte == 0) {
@@ -223,8 +232,20 @@ fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<(), S
         let total = size
             .checked_add(padding)
             .ok_or_else(|| "tar member size overflow".to_string())?;
-        skip_exact(reader, total)?;
+        let mut head = vec![0u8; size.min(HEAD as u64) as usize];
+        reader.read_exact(&mut head).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                "truncated tar member".to_string()
+            } else {
+                format!("reading tar member: {error}")
+            }
+        })?;
+        skip_exact(reader, total - head.len() as u64)?;
         seen.push(name.to_string());
+        entries.push(Entry {
+            name: name.to_string(),
+            head,
+        });
     }
     if !ended {
         return Err("tar archive missing end-of-archive marker".to_string());
@@ -238,11 +259,79 @@ fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<(), S
             "tar archive members {seen:?} do not match expected {expected_members:?}"
         ));
     }
-    Ok(())
+    Ok(entries)
 }
 
 /// Verify that `path` is a valid gzip-compressed tar archive containing `expected_members`.
 pub fn verify_tar_gz(path: &Path, expected_members: &[&str]) -> Result<(), String> {
+    inspect_tar_gz(path, expected_members).map(drop)
+}
+
+/// Verify a provider archive: `binary` and LICENSE, with `binary` a 64-bit
+/// executable for `system`/`arch`.
+pub fn verify_provider_archive(
+    path: &Path,
+    binary: &str,
+    system: &str,
+    arch: &str,
+) -> Result<(), String> {
+    let entries = inspect_tar_gz(path, &[binary, "LICENSE"])?;
+    let head = entries
+        .iter()
+        .find(|entry| entry.name == binary)
+        .map_or(&[][..], |entry| entry.head.as_slice());
+    check_executable(head, system, arch).map_err(|error| format!("{binary}: {error}"))
+}
+
+/// Check that `head` starts a 64-bit little-endian executable for `system`/`arch`.
+pub fn check_executable(head: &[u8], system: &str, arch: &str) -> Result<(), String> {
+    let u16_at = |offset: usize| {
+        let bytes = head.get(offset..offset.checked_add(2)?)?;
+        Some(u32::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+    };
+    let u32_at = |offset: usize| {
+        let bytes = head.get(offset..offset.checked_add(4)?)?;
+        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    };
+    let (format, machine) = match system {
+        "linux" => {
+            let elf = head.starts_with(b"\x7fELF") && head.get(4..6) == Some(&[2, 1][..]);
+            ("ELF", if elf { u16_at(18) } else { None })
+        }
+        "darwin" => {
+            let macho = head.starts_with(&[0xcf, 0xfa, 0xed, 0xfe]);
+            ("Mach-O", if macho { u32_at(4) } else { None })
+        }
+        "windows" => {
+            let pe = u32_at(0x3c)
+                .filter(|_| head.starts_with(b"MZ"))
+                .map(|offset| offset as usize)
+                .filter(|&offset| {
+                    head.get(offset..offset.saturating_add(4)) == Some(&b"PE\0\0"[..])
+                });
+            ("PE", pe.and_then(|offset| u16_at(offset + 4)))
+        }
+        other => return Err(format!("unsupported target system {other}")),
+    };
+    let expected = match (system, arch) {
+        ("linux", "amd64") => 0x3e,
+        ("linux", "arm64") => 0xb7,
+        ("darwin", "amd64") => 0x0100_0007,
+        ("darwin", "arm64") => 0x0100_000c,
+        ("windows", "amd64") => 0x8664,
+        ("windows", "arm64") => 0xaa64,
+        _ => return Err(format!("unsupported target {system}/{arch}")),
+    };
+    match machine {
+        None => Err(format!("not a 64-bit little-endian {format} executable")),
+        Some(found) if found != expected => {
+            Err(format!("built for machine {found:#x}, not {system}/{arch}"))
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+fn inspect_tar_gz(path: &Path, expected_members: &[&str]) -> Result<Vec<Entry>, String> {
     let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut child = Command::new("gzip")
         .args(["-d", "-c"])
@@ -260,16 +349,25 @@ pub fn verify_tar_gz(path: &Path, expected_members: &[&str]) -> Result<(), Strin
         let _ = stderr.read_to_string(&mut stderr_text);
     }
     let status = child.wait().map_err(|error| format!("gzip: {error}"))?;
-    parsed?;
-    if !status.success() {
-        let detail = stderr_text.trim();
-        return if detail.is_empty() {
-            Err(format!("gzip decompression failed: {status}"))
-        } else {
-            Err(format!("gzip decompression failed: {detail}"))
-        };
+    if status.success() {
+        return parsed;
     }
-    Ok(())
+    let detail = stderr_text.trim();
+    let gzip_error = if detail.is_empty() {
+        format!("gzip decompression failed: {status}")
+    } else {
+        format!("gzip decompression failed: {detail}")
+    };
+    #[cfg(unix)]
+    let sigpipe = std::os::unix::process::ExitStatusExt::signal(&status) == Some(13);
+    #[cfg(not(unix))]
+    let sigpipe = false;
+    match parsed {
+        Ok(_) => Err(gzip_error),
+        // A tar error stops reading early, so gzip's broken pipe is only its consequence.
+        Err(tar_error) if sigpipe || detail.contains("Broken pipe") => Err(tar_error),
+        Err(tar_error) => Err(format!("{gzip_error} ({tar_error})")),
+    }
 }
 
 /// Publish a complete directory on the same filesystem, retaining the prior
@@ -290,7 +388,7 @@ pub fn publish_set(staged: &Path, destination: &Path) -> std::io::Result<()> {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn exchange_directories(left: &Path, right: &Path) -> std::io::Result<()> {
-    use std::ffi::{c_char, c_int, c_uint, CString};
+    use std::ffi::{CString, c_char, c_int, c_uint};
     use std::os::unix::ffi::OsStrExt;
 
     #[cfg(target_os = "macos")]

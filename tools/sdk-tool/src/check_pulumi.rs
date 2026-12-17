@@ -12,26 +12,45 @@ pub const PIN: &str = "github.com/pulumi/pulumi/pkg/v3";
 pub fn required_version(go_mod: &Path) -> Result<String, String> {
     let text =
         fs::read_to_string(go_mod).map_err(|error| format!("{}: {error}", go_mod.display()))?;
-    find_pin(&text).ok_or_else(|| format!("{} does not pin {PIN}", go_mod.display()))
+    find_pin(&text).map_err(|error| format!("{} {error}", go_mod.display()))
 }
 
-fn find_pin(text: &str) -> Option<String> {
+/// The version of the exact `PIN` module in `require` directives; other
+/// directives and modules whose paths merely contain `PIN` are ignored.
+fn find_pin(text: &str) -> Result<String, String> {
+    let mut block: Option<&str> = None;
+    let mut versions = Vec::new();
     for raw_line in text.lines() {
         let line = raw_line.split("//").next().unwrap_or("");
-        let mut start = 0;
-        while let Some(index) = line[start..].find(PIN) {
-            let after = &line[start + index + PIN.len()..];
-            let rest = after.trim_start();
-            if rest.len() < after.len() && rest.starts_with('v') {
-                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-                if end > 1 {
-                    return Some(rest[..end].to_string());
-                }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let requirement = match (block, tokens.as_slice()) {
+            (Some(_), [")"]) => {
+                block = None;
+                None
             }
-            start += index + PIN.len();
+            (Some("require"), [module, version, ..]) => Some((*module, *version)),
+            (Some(_), _) => None,
+            (None, [directive, "("]) => {
+                block = Some(*directive);
+                None
+            }
+            (None, ["require", module, version, ..]) => Some((*module, *version)),
+            (None, _) => None,
+        };
+        if let Some((module, version)) = requirement {
+            if module == PIN && version.len() > 1 && version.starts_with('v') {
+                versions.push(version.to_string());
+            }
         }
     }
-    None
+    match versions.as_slice() {
+        [version] => Ok(version.clone()),
+        [] => Err(format!("does not pin {PIN}")),
+        _ => Err(format!(
+            "requires {PIN} more than once: {}",
+            versions.join(", ")
+        )),
+    }
 }
 
 /// Run `pulumi version`; Err describes why no version is available. The program is always `pulumi`,

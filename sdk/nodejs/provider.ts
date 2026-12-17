@@ -59,7 +59,7 @@ export class Provider extends pulumi.ProviderResource {
         {
             resourceInputs["caCertPem"] = args?.caCertPem;
             resourceInputs["clientCertPem"] = args?.clientCertPem;
-            resourceInputs["clientKeyPem"] = args?.clientKeyPem ? pulumi.secret(args.clientKeyPem) : undefined;
+            resourceInputs["clientKeyPem"] = args?.clientKeyPem === undefined ? undefined : pulumi.secret(args.clientKeyPem);
             resourceInputs["endpoint"] = (args?.endpoint) ?? utilities.getEnv("BUSBAR_ENDPOINT");
             resourceInputs["insecure"] = pulumi.output(args?.insecure).apply(JSON.stringify);
             const token = args?.token ?? utilities.getEnv("BUSBAR_ADMIN_TOKEN");

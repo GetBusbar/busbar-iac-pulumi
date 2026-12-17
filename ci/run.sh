@@ -37,3 +37,5 @@ command -v npm >/dev/null || { echo "npm is required on the CI runner" >&2; exit
     npm test
 )
 cargo test --locked --manifest-path tools/sdk-tool/Cargo.toml
+# Regenerate with the pinned Pulumi CLI (ci/go-setup.sh) and fail on any difference.
+make drift

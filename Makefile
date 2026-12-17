@@ -72,7 +72,7 @@ lint:: ## Vet the provider module
 
 drift:: build ## Regenerate everything and fail if the tree changed
 	git diff --exit-code
-	@drift_status="$$(git status --porcelain --untracked-files=normal)"; if [ -n "$$drift_status" ]; then printf '%s\n' "$$drift_status"; exit 1; fi
+	@drift_status="$$(git status --porcelain --untracked-files=normal)" || exit 1; if [ -n "$$drift_status" ]; then printf '%s\n' "$$drift_status"; exit 1; fi
 
 build:: provider build_sdks ## Alias: build provider + all SDKs
 
