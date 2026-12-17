@@ -104,7 +104,15 @@ fn argument_userinfo(arg: &str) -> Option<(usize, &str)> {
     {
         return None;
     }
-    let end = rest.find(authority_delimiter).unwrap_or(rest.len());
+    let token_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let delim_end = rest[..token_end]
+        .find(authority_delimiter)
+        .unwrap_or(token_end);
+    let end = if rest[..delim_end].contains('@') {
+        delim_end
+    } else {
+        token_end
+    };
     let (userinfo, _) = rest[..end].rsplit_once('@')?;
     Some((prefix.len() + 3, userinfo))
 }
@@ -129,20 +137,28 @@ fn redact_url_credentials(mut text: &str) -> String {
         let start = scheme + 3;
         redacted.push_str(&text[..start]);
         text = &text[start..];
-        let end = text
-            .find(|ch: char| ch.is_whitespace() || authority_delimiter(ch))
-            .unwrap_or(text.len());
+        let token_end = text.find(char::is_whitespace).unwrap_or(text.len());
+        let delim_end = text[..token_end]
+            .find(authority_delimiter)
+            .unwrap_or(token_end);
+        let authority_end = if text[..delim_end].contains('@') || !text[..token_end].contains('@') {
+            delim_end
+        } else {
+            token_end
+        };
         let end = if let Some(q) = quote {
-            let quoted_end = text[..end].find(q).unwrap_or(end);
-            if text[..quoted_end].contains('@') || !text[..end].contains('@') {
+            let quoted_end = text[..authority_end].find(q).unwrap_or(authority_end);
+            if text[..quoted_end].contains('@') || !text[..authority_end].contains('@') {
                 quoted_end
             } else {
-                end
+                authority_end
             }
-        } else if !text[..end].contains('@') {
-            text[..end].find(['\'', '"']).unwrap_or(end)
+        } else if !text[..authority_end].contains('@') {
+            text[..authority_end]
+                .find(['\'', '"'])
+                .unwrap_or(authority_end)
         } else {
-            end
+            authority_end
         };
         let authority = &text[..end];
         if let Some((_, host)) = authority.rsplit_once('@') {
@@ -252,6 +268,40 @@ mod redaction_tests {
             ),
         ] {
             assert_eq!(redact_url_credentials(input), expected);
+        }
+    }
+
+    #[test]
+    fn redacts_userinfo_containing_authority_delimiters() {
+        for userinfo in ["bot:ab/cd", "bot:ab?cd", "bot:ab#cd", "bot:a/b?c#d"] {
+            let remote = format!("https://{userinfo}@github.com/GetBusbar/pulumi-busbar.git");
+            assert_eq!(
+                redact_argument(&remote),
+                "https://REDACTED@github.com/GetBusbar/pulumi-busbar.git",
+                "{userinfo}"
+            );
+            assert_eq!(
+                redact_argument(&format!("remote.origin.pushurl={remote}")),
+                "remote.origin.pushurl=https://REDACTED@github.com/GetBusbar/pulumi-busbar.git",
+                "{userinfo}"
+            );
+            let diagnostic = format!("fatal: unable to access '{remote}': {userinfo}");
+            let redacted = redact_diagnostic(&diagnostic, &ls_remote(&remote));
+            assert!(!redacted.contains(userinfo), "{redacted}");
+            assert!(
+                redacted.contains("https://REDACTED@github.com/GetBusbar/pulumi-busbar.git"),
+                "{redacted}"
+            );
+            assert_eq!(
+                redact_url_credentials(&format!("fatal: '{remote}'")),
+                "fatal: 'https://REDACTED@github.com/GetBusbar/pulumi-busbar.git'",
+                "{userinfo}"
+            );
+            assert_eq!(
+                redact_url_credentials(&format!("fatal: {remote}")),
+                "fatal: https://REDACTED@github.com/GetBusbar/pulumi-busbar.git",
+                "{userinfo}"
+            );
         }
     }
 }
@@ -379,10 +429,11 @@ impl<F: FnMut(&Cmd) -> Result<String, Error>> Runner for F {
     }
 }
 
-/// Runs real processes. `env` is applied to every command (fixture isolation).
+/// Runs real processes. `env` and `env_remove` are applied to every command (fixture isolation).
 #[derive(Clone, Debug, Default)]
 pub struct System {
     pub env: Vec<(String, String)>,
+    pub env_remove: Vec<String>,
 }
 
 impl Runner for System {
@@ -399,6 +450,9 @@ impl Runner for System {
             .args(cmd.args.get(1..).unwrap_or(&[]))
             .current_dir(&cmd.cwd)
             .stdin(Stdio::inherit());
+        for key in &self.env_remove {
+            command.env_remove(key);
+        }
         for (key, value) in self.env.iter().chain(cmd.env.iter()) {
             command.env(key, value);
         }
@@ -552,19 +606,34 @@ fn stage_provider_assets(
             .map_err(|error| failure(root, error))?;
         for name in names {
             let path = destination.join(name);
-            snapshot(&path, &staged.path().join(name)).map_err(|error| failure(&path, error))?;
+            let staged_path = staged.path().join(name);
+            snapshot(&path, &staged_path).map_err(|error| {
+                Error::Failure(format!(
+                    "{} -> {}: {error}",
+                    path.display(),
+                    staged_path.display()
+                ))
+            })?;
         }
         Ok(staged)
     };
     if let Some(root) = explicit_stage_dir {
         return populate(root);
     }
-    if let Some(parent) = destination.parent() {
-        if let Ok(staged) = populate(parent) {
-            return Ok(staged);
+    let first_error = if let Some(parent) = destination.parent() {
+        match populate(parent) {
+            Ok(staged) => return Ok(staged),
+            Err(error) => Some(error),
         }
-    }
-    populate(&std::env::temp_dir())
+    } else {
+        None
+    };
+    populate(&std::env::temp_dir()).map_err(|fallback_error| match first_error {
+        Some(primary) => Error::Failure(format!(
+            "{primary}; fallback staging failed: {fallback_error}"
+        )),
+        None => fallback_error,
+    })
 }
 
 fn snapshot_asset(path: &Path, snapshot: &Path) -> std::io::Result<()> {
@@ -870,9 +939,7 @@ impl<R: Runner> Release<R> {
         Ok(())
     }
 
-    /// Cross-compile the provider into reproducible archives plus SHA256SUMS.
-    pub fn archives(&mut self, version: &str, destination: &Path) -> Result<(), Error> {
-        validate_version(version)?;
+    fn verify_archive_inputs(&mut self, version: &str) -> Result<(), Error> {
         self.require_release_head(version)?;
         // go build reads the working tree, so also refuse edits git status hides:
         // assume-unchanged/skip-worktree entries and ignored Go files. Vendored
@@ -910,7 +977,13 @@ impl<R: Runner> Release<R> {
                 names.join(", ")
             ));
         }
-        validate_embedded_schema(&self.root.join(EMBEDDED_SCHEMA_PATH))?;
+        validate_embedded_schema(&self.root.join(EMBEDDED_SCHEMA_PATH))
+    }
+
+    /// Cross-compile the provider into reproducible archives plus SHA256SUMS.
+    pub fn archives(&mut self, version: &str, destination: &Path) -> Result<(), Error> {
+        validate_version(version)?;
+        self.verify_archive_inputs(version)?;
         let destination = absolute(destination)?;
         let parent = destination.parent().ok_or_else(|| {
             Error::Refusal("archive destination must have a parent directory".to_string())
@@ -985,6 +1058,8 @@ impl<R: Runner> Release<R> {
             checksums.push_str(&checksum_line(&archive_path)?);
         }
         write(&bundle.join(CHECKSUMS_NAME), &checksums)?;
+        // Re-verify after all builds finish so mid-build source/HEAD edits cannot slip into archives.
+        self.verify_archive_inputs(version)?;
         let archive_names = release_asset_names(version);
         let entries = match fs::read_dir(&destination) {
             Ok(entries) => Some(entries),

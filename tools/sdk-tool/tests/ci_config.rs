@@ -91,11 +91,26 @@ fn ci_caches_the_go_downloads() {
 fn ci_never_retries_a_timeout() {
     // Each go test stage may run 20 minutes: a retried hang would burn the timeout three times.
     let ci = ci();
-    let retry = block(&ci, "default")
+    let retries: Vec<String> = block(&ci, "default")
         .into_iter()
-        .find(|line| line.trim_start().starts_with("retry:"))
-        .expect("default retry");
-    assert!(!retry.contains("stuck_or_timeout_failure"), "{retry}");
+        .filter(|line| line.trim_start().starts_with("retry:"))
+        .collect();
+    assert_eq!(
+        retries.len(),
+        1,
+        "expected one default retry line: {retries:?}"
+    );
+    let retry = retries[0].split('#').next().unwrap().trim();
+    assert_eq!(
+        retry,
+        "retry: { max: 2, when: [runner_system_failure, scheduler_failure] }"
+    );
+    assert!(
+        !block(&ci, "ci")
+            .iter()
+            .any(|line| line.trim_start().starts_with("retry:")),
+        "the ci job must not override default retry"
+    );
 }
 
 #[test]

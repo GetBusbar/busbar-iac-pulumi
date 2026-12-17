@@ -1,6 +1,6 @@
 {
     "name": "@getbusbar/pulumi-busbar",
-    "version": "${VERSION}",
+    "version": "0.0.1",
     "description": "A Pulumi package for creating and managing Busbar LLM gateway resources through its admin API.",
     "keywords": [
         "pulumi",
@@ -28,6 +28,7 @@
     "pulumi": {
         "resource": true,
         "name": "busbar",
+        "version": "0.0.1",
         "server": "github://api.github.com/getbusbar"
     },
     "main": "bin/index.js",

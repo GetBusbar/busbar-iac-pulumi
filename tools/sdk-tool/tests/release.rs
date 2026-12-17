@@ -26,7 +26,10 @@ fn mock<F: FnMut(&Cmd) -> Result<String, Error>>(runner: F) -> F {
 }
 
 fn system() -> System {
-    System { env: git_env() }
+    System {
+        env: git_env(),
+        env_remove: git_env_remove(),
+    }
 }
 
 fn ok(text: &str) -> Result<String, Error> {
@@ -1018,6 +1021,7 @@ fn missing_tool_is_a_refusal() {
     let temporary = temp();
     let mut runner = System {
         env: vec![("PATH".to_string(), temporary.path().display().to_string())],
+        ..Default::default()
     };
     let cmd = Cmd {
         args: ["gh", "release", "view", "v0.2.0"]
@@ -2197,4 +2201,120 @@ fn sdk_publication_supports_explicit_github_repo_from_gitlab_checkout() {
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
     assert_eq!(pushed_to.borrow().as_str(), expected_remote);
     assert!(f.sdk_tag().is_empty());
+}
+
+#[test]
+fn archives_reject_mid_build_source_and_head_changes() {
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let (directory, names) = f.provider_assets();
+    let before: Vec<_> = names
+        .iter()
+        .map(|name| fs::read(directory.join(name)).unwrap())
+        .collect();
+    for kind in ["source", "head"] {
+        let builds = Cell::new(0);
+        let mut real = system();
+        let mut release = Release::new(
+            &f.root,
+            mock(|cmd: &Cmd| {
+                if cmd.starts_with(&["git"]) {
+                    return real.run(cmd);
+                }
+                builds.set(builds.get() + 1);
+                if builds.get() == 3 {
+                    if kind == "source" {
+                        f.write("provider/resources.go", "package busbar\n// edited mid-build\n");
+                    } else {
+                        f.git(&["commit", "--allow-empty", "-qm", "moved head"]);
+                    }
+                }
+                fs::write(cmd.after("-o").unwrap(), "binary").unwrap();
+                ok("")
+            }),
+        );
+        let needle = if kind == "source" {
+            "differ from the root tag"
+        } else {
+            "root release tag"
+        };
+        refused(release.archives("0.2.0", &directory), needle);
+        let after: Vec<_> = names
+            .iter()
+            .map(|name| fs::read(directory.join(name)).unwrap())
+            .collect();
+        assert_eq!(before, after, "archives modified on {kind} change");
+        f.git(&["checkout", "-q", "refs/tags/v0.2.0", "--", "provider/resources.go"]);
+        f.git(&["reset", "-q", "--hard", "refs/tags/v0.2.0"]);
+    }
+}
+
+#[test]
+fn provider_publication_reports_both_stage_errors_when_fallback_fails() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| panic!("reached external tool after staging failure: {:?}", cmd.args)),
+    );
+    let sibling_root = fs::canonicalize(directory.parent().unwrap()).unwrap();
+    let err = release
+        .publish_provider_with_snapshot("0.2.0", &directory, None, None, |_source, snapshot| {
+            let parent = snapshot.parent().unwrap().parent().unwrap();
+            if fs::canonicalize(parent)? == sibling_root {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "primary parent unwritable",
+                ))
+            } else {
+                Err(std::io::Error::other("fallback disk full"))
+            }
+        })
+        .unwrap_err()
+        .to_string();
+    let expected_source = directory.join(&names[0]);
+    assert!(err.contains("primary parent unwritable"), "{err}");
+    assert!(err.contains("fallback staging failed"), "{err}");
+    assert!(err.contains("fallback disk full"), "{err}");
+    assert!(err.contains(&expected_source.display().to_string()), "{err}");
+    assert!(err.contains(".busbar-release-assets-"), "{err}");
+    assert!(err.contains(" -> "), "{err}");
+}
+
+#[test]
+fn fixture_git_isolation_removes_repo_override_env_vars() {
+    let removals = git_env_remove();
+    for key in ISOLATED_GIT_ENV_VARS {
+        assert!(removals.iter().any(|item| item == key), "missing {key}");
+    }
+    let sys = system();
+    for key in ISOLATED_GIT_ENV_VARS {
+        assert!(
+            sys.env_remove.iter().any(|item| item == key),
+            "System missing {key}"
+        );
+    }
+    let f = Fixture::new();
+    f.init();
+    let mut cmd = Command::new("git");
+    cmd.args(["rev-parse", "--show-toplevel"])
+        .current_dir(&f.root)
+        .env("GIT_DIR", "/nonexistent/git-dir")
+        .env("GIT_WORK_TREE", "/nonexistent/work-tree")
+        .env("GIT_INDEX_FILE", "/nonexistent/index")
+        .env("GIT_COMMON_DIR", "/nonexistent/common")
+        .env("GIT_OBJECT_DIRECTORY", "/nonexistent/objects");
+    isolate_git(&mut cmd);
+    let output = cmd.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::canonicalize(String::from_utf8_lossy(&output.stdout).trim()).unwrap(),
+        fs::canonicalize(&f.root).unwrap()
+    );
 }

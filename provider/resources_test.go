@@ -2,6 +2,7 @@ package busbar
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +43,74 @@ func TestConfigDocumentRemainsRequiredOnCreate(t *testing.T) {
 func TestPythonUsesBuildVersion(t *testing.T) {
 	if !Provider().Python.RespectSchemaVersion {
 		t.Fatal("Python SDK must use the provider build version rather than 0.0.0")
+	}
+}
+
+func TestJavaScriptUsesBuildVersion(t *testing.T) {
+	if !Provider().JavaScript.RespectSchemaVersion {
+		t.Fatal("JavaScript SDK must use the provider build version rather than ${VERSION}")
+	}
+}
+
+func TestSchemaPostProcessorEscapesConfigYAMLPlaceholder(t *testing.T) {
+	const token = "busbar:index/config:Config"
+	desc := strings.Join([]string{
+		"```typescript",
+		`sha256: "${BUSBAR_ADMIN_TOKEN_SHA256}",`,
+		"```",
+		"```yaml",
+		"                settings:",
+		"                  sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}",
+		"outputs:",
+		"  configVersion: ${running.configVersion}",
+		"```",
+	}, "\n")
+	spec := schema.PackageSpec{
+		Resources: map[string]schema.ResourceSpec{
+			token: {ObjectTypeSpec: schema.ObjectTypeSpec{Description: desc}},
+		},
+	}
+	Provider().SchemaPostProcessor(&spec)
+	got := spec.Resources[token].Description
+	if !strings.Contains(got, "sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}") {
+		t.Fatalf("YAML block did not escape placeholder:\n%s", got)
+	}
+	if !strings.Contains(got, `sha256: "${BUSBAR_ADMIN_TOKEN_SHA256}",`) {
+		t.Fatalf("TypeScript block should remain unescaped:\n%s", got)
+	}
+	if !strings.Contains(got, "configVersion: ${running.configVersion}") {
+		t.Fatalf("YAML property access should remain unescaped:\n%s", got)
+	}
+	// Idempotent on second run.
+	Provider().SchemaPostProcessor(&spec)
+	if spec.Resources[token].Description != got {
+		t.Fatalf("SchemaPostProcessor is not idempotent:\n%s", spec.Resources[token].Description)
+	}
+}
+
+func TestCommittedSchemaEscapesConfigYAMLPlaceholder(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec schema.PackageSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	desc := spec.Resources["busbar:index/config:Config"].Description
+	_, yamlAndAfter, found := strings.Cut(desc, "```yaml\n")
+	if !found {
+		t.Fatal("Config description missing yaml example block")
+	}
+	yamlBlock, _, found := strings.Cut(yamlAndAfter, "\n```")
+	if !found {
+		t.Fatal("Config yaml example block is unterminated")
+	}
+	if !strings.Contains(yamlBlock, "sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}") {
+		t.Fatalf("YAML example missing escaped placeholder:\n%s", yamlBlock)
+	}
+	if strings.Contains(yamlBlock, "sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}") {
+		t.Fatalf("YAML example still has unescaped placeholder:\n%s", yamlBlock)
 	}
 }
 
@@ -259,6 +328,7 @@ func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
 		tokenEnv string
 		epEnv    string
 		props    resource.PropertyMap
+		want     string
 	}{
 		{
 			name:     "omitted-token-empty-env",
@@ -267,6 +337,7 @@ func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
 			props: resource.PropertyMap{
 				"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
 			},
+			want: "Missing busbar admin token",
 		},
 		{
 			name:     "omitted-endpoint-empty-env",
@@ -275,6 +346,7 @@ func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
 			props: resource.PropertyMap{
 				"token": resource.MakeSecret(resource.NewStringProperty("valid-token")),
 			},
+			want: "Missing busbar endpoint",
 		},
 	}
 
@@ -291,14 +363,19 @@ func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
 				Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::" + tc.name,
 				News: inputs,
 			})
-			rejected := checkErr != nil || len(checkResp.GetFailures()) > 0
-			if !rejected {
-				if _, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: checkResp.GetInputs()}); cfgErr != nil {
-					rejected = true
+			matched := checkErr != nil && strings.Contains(checkErr.Error(), tc.want)
+			for _, failure := range checkResp.GetFailures() {
+				if strings.Contains(failure.GetReason(), tc.want) {
+					matched = true
 				}
 			}
-			if !rejected {
-				t.Fatalf("expected omitted credential with empty env var to be rejected, but CheckConfig and Configure both succeeded")
+			if checkErr == nil && len(checkResp.GetFailures()) == 0 {
+				if _, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: checkResp.GetInputs()}); cfgErr != nil && strings.Contains(cfgErr.Error(), tc.want) {
+					matched = true
+				}
+			}
+			if !matched {
+				t.Fatalf("expected error containing %q, checkErr=%v failures=%v", tc.want, checkErr, checkResp.GetFailures())
 			}
 		})
 	}
