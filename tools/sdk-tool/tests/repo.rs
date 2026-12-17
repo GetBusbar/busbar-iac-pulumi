@@ -49,17 +49,25 @@ fn ci_go_toolchain_matches_darwin_arm64() {
 #[test]
 fn ci_has_one_ordinary_job() {
     let ci = ci();
-    let jobs: Vec<&str> = ci
+    let keys: Vec<&str> = ci
         .lines()
-        .filter_map(|line| line.strip_suffix(':'))
-        .filter(|name| {
-            name.starts_with(|first: char| first.is_ascii_lowercase())
-                && name
-                    .chars()
-                    .all(|character| character.is_ascii_lowercase() || character == '-')
+        .filter(|line| {
+            !line.is_empty()
+                && !line.starts_with([' ', '\t', '#'])
+                && !line.starts_with("---")
+                && !line.starts_with("...")
+        })
+        .filter_map(|line| {
+            let trimmed = line.split('#').next().unwrap_or(line).trim_end();
+            let (key, _) = trimmed.split_once(':')?;
+            let key = key.trim();
+            (!key.is_empty()).then_some(key)
         })
         .collect();
-    assert_eq!(jobs, ["workflow", "default", "variables", "ci", "mirror"]);
+    assert_eq!(
+        keys,
+        ["workflow", "stages", "default", "variables", "ci", "mirror"]
+    );
     assert!(ci.contains("    - sh ci/run.sh"));
 }
 
