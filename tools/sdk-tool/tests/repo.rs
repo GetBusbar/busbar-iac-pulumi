@@ -251,6 +251,19 @@ fn examples_and_literal_identifiers_survive_generation() {
         ] {
             assert!(!text.contains(invalid), "{invalid} in {}", path.display());
         }
+        // Markdown pairs underscores in snake_case names into emphasis, which
+        // the bridge writes back as `*` (expires_at became expires*at).
+        let emphasized = text.as_bytes().windows(3).position(|window| {
+            window[0].is_ascii_lowercase() && window[1] == b'*' && window[2].is_ascii_lowercase()
+        });
+        assert!(
+            emphasized.is_none(),
+            "snake_case identifier rendered as emphasis in {}: {:?}",
+            path.display(),
+            emphasized.map(|index| String::from_utf8_lossy(
+                &text.as_bytes()[index.saturating_sub(20)..(index + 20).min(text.len())]
+            ))
+        );
     }
     let schema = schema();
     let description = at(
@@ -539,6 +552,22 @@ fn python_credentials_and_environment_remain_secret() {
 }
 
 #[test]
+fn python_provider_registers_credentials_as_secrets() {
+    let provider = read(&root().join("sdk/python/pulumi_busbar/provider.py"));
+    // The environment fallback must be applied before the secret wrap so an
+    // ambient BUSBAR_ADMIN_TOKEN is never stored in plaintext.
+    assert!(provider.contains(
+        "            if token is None:\n\
+         \x20               token = _utilities.get_env('BUSBAR_ADMIN_TOKEN')\n\
+         \x20           __props__.__dict__[\"token\"] = None if token is None else pulumi.Output.secret(token)\n"
+    ));
+    assert!(provider.contains(
+        "            __props__.__dict__[\"client_key_pem\"] = None if client_key_pem is None else pulumi.Output.secret(client_key_pem)\n"
+    ));
+    assert!(provider.contains("additional_secret_outputs=[\"clientKeyPem\", \"token\"]"));
+}
+
+#[test]
 fn node_and_go_accessors_use_secret_apis() {
     let root = root();
     let node = read(&root.join("sdk/nodejs/config/vars.ts"));
@@ -604,6 +633,19 @@ fn hook_on_empty_is_optional_in_schema_and_sdks() {
     assert!(go.contains("func (o HookOutput) OnEmpty() pulumi.StringPtrOutput"));
     assert!(read(&root.join("sdk/python/pulumi_busbar/hook.py"))
         .contains("def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:"));
+}
+
+#[test]
+fn hook_phase_keeps_its_singular_name_in_schema() {
+    let schema = schema();
+    let hook = at(&schema, &["resources", "busbar:index/hook:Hook"]);
+    for section in ["properties", "inputProperties"] {
+        assert_eq!(
+            at(hook, &[section, "phase", "type"]).as_str(),
+            Some("array")
+        );
+        assert!(at(hook, &[section]).get("phases").is_none());
+    }
 }
 
 #[test]
