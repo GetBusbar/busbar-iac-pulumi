@@ -930,6 +930,14 @@ impl<R: Runner> Release<R> {
             manifest
                 .set("version", Value::str(version))
                 .map_err(|error| failure(&path, error))?;
+            if relative == "sdk/nodejs/package.json" {
+                let pulumi = manifest
+                    .get_mut("pulumi")
+                    .ok_or_else(|| failure(&path, "missing pulumi object"))?;
+                pulumi
+                    .set("version", Value::str(version))
+                    .map_err(|error| failure(&path, error))?;
+            }
             edits.push((path, json::to_string_indent(&manifest, indent) + "\n"));
         }
         for (path, contents) in &edits {
@@ -938,7 +946,7 @@ impl<R: Runner> Release<R> {
         Ok(())
     }
 
-    fn verify_archive_inputs(&mut self, version: &str) -> Result<(), Error> {
+    fn verify_archive_inputs(&mut self, version: &str) -> Result<Vec<u8>, Error> {
         self.require_release_head(version)?;
         // go build reads the working tree, so also refuse edits git status hides:
         // assume-unchanged/skip-worktree entries and ignored Go files. Vendored
@@ -976,13 +984,15 @@ impl<R: Runner> Release<R> {
                 names.join(", ")
             ));
         }
-        validate_embedded_schema(&self.root.join(EMBEDDED_SCHEMA_PATH))
+        let schema_path = self.root.join(EMBEDDED_SCHEMA_PATH);
+        validate_embedded_schema(&schema_path)?;
+        fs::read(&schema_path).map_err(|error| failure(&schema_path, error))
     }
 
     /// Cross-compile the provider into reproducible archives plus SHA256SUMS.
     pub fn archives(&mut self, version: &str, destination: &Path) -> Result<(), Error> {
         validate_version(version)?;
-        self.verify_archive_inputs(version)?;
+        let schema_before = self.verify_archive_inputs(version)?;
         let destination = absolute(destination)?;
         let parent = destination.parent().ok_or_else(|| {
             Error::Refusal("archive destination must have a parent directory".to_string())
@@ -1057,8 +1067,13 @@ impl<R: Runner> Release<R> {
             checksums.push_str(&checksum_line(&archive_path)?);
         }
         write(&bundle.join(CHECKSUMS_NAME), &checksums)?;
-        // Re-verify after all builds finish so mid-build source/HEAD edits cannot slip into archives.
-        self.verify_archive_inputs(version)?;
+        // Re-verify after all builds finish so mid-build source/HEAD/schema edits cannot slip into archives.
+        let schema_after = self.verify_archive_inputs(version)?;
+        if schema_after != schema_before {
+            return refuse(format!(
+                "{EMBEDDED_SCHEMA_PATH} changed during archive build; build from a clean tag checkout"
+            ));
+        }
         let archive_names = release_asset_names(version);
         let entries = match fs::read_dir(&destination) {
             Ok(entries) => Some(entries),
@@ -1130,6 +1145,15 @@ impl<R: Runner> Release<R> {
         for (relative, _) in SDK_MANIFESTS {
             let manifest = read_json(&self.root.join(relative))?;
             if manifest.get("version").and_then(Value::as_str) != Some(version) {
+                stamped = false;
+            }
+            if relative == "sdk/nodejs/package.json"
+                && manifest
+                    .get("pulumi")
+                    .and_then(|pulumi| pulumi.get("version"))
+                    .and_then(Value::as_str)
+                    != Some(version)
+            {
                 stamped = false;
             }
         }

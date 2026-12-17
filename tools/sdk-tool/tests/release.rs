@@ -94,7 +94,7 @@ impl Fixture {
         );
         self.write(
             "sdk/nodejs/package.json",
-            r#"{"name":"@getbusbar/pulumi-busbar","version":"${VERSION}"}"#,
+            r#"{"name":"@getbusbar/pulumi-busbar","version":"${VERSION}","pulumi":{"resource":true,"name":"busbar","version":"${VERSION}","server":"github://api.github.com/getbusbar"}}"#,
         );
         self.write("sdk/python/setup.py", "VERSION = \"0.2.0\"\n");
         for path in [
@@ -229,6 +229,13 @@ fn sdk_tag_commits_versioned_sources_and_never_moves_existing_tag() {
         json::parse(&f.git(&["show", &format!("{remote}:sdk/nodejs/package.json")])).unwrap();
     assert_eq!(
         package.get("version").and_then(Value::as_str),
+        Some("0.2.0")
+    );
+    assert_eq!(
+        package
+            .get("pulumi")
+            .and_then(|pulumi| pulumi.get("version"))
+            .and_then(Value::as_str),
         Some("0.2.0")
     );
     assert!(f
@@ -1365,6 +1372,20 @@ fn sdk_publication_requires_every_prepared_version() {
         refused(release.publish_sdk("0.2.0"), "prepare");
         f.write(relative, &stamped);
     }
+    // A stale nested pulumi.version in sdk/nodejs/package.json must also be rejected.
+    let node_stamped = f.read("sdk/nodejs/package.json");
+    let mut node_manifest = json::parse(&node_stamped).unwrap();
+    node_manifest
+        .get_mut("pulumi")
+        .unwrap()
+        .set("version", Value::str("0.1.0"))
+        .unwrap();
+    f.write(
+        "sdk/nodejs/package.json",
+        &json::to_string_indent(&node_manifest, 4),
+    );
+    refused(release.publish_sdk("0.2.0"), "prepare");
+    f.write("sdk/nodejs/package.json", &node_stamped);
     assert_eq!(f.sdk_tag(), "");
 }
 
@@ -2216,7 +2237,7 @@ fn archives_reject_mid_build_source_and_head_changes() {
         .iter()
         .map(|name| fs::read(directory.join(name)).unwrap())
         .collect();
-    for kind in ["source", "head"] {
+    for kind in ["source", "head", "schema"] {
         let builds = Cell::new(0);
         let mut real = system();
         let mut release = Release::new(
@@ -2232,8 +2253,13 @@ fn archives_reject_mid_build_source_and_head_changes() {
                             "provider/resources.go",
                             "package busbar\n// edited mid-build\n",
                         );
-                    } else {
+                    } else if kind == "head" {
                         f.git(&["commit", "--allow-empty", "-qm", "moved head"]);
+                    } else {
+                        f.write(
+                            "provider/cmd/pulumi-resource-busbar/schema-embed.json",
+                            r#"{"name":"busbar","resources":{"busbar:index:Changed":{}}}"#,
+                        );
                     }
                 }
                 fs::write(cmd.after("-o").unwrap(), "binary").unwrap();
@@ -2242,8 +2268,10 @@ fn archives_reject_mid_build_source_and_head_changes() {
         );
         let needle = if kind == "source" {
             "differ from the root tag"
-        } else {
+        } else if kind == "head" {
             "root release tag"
+        } else {
+            "changed during archive build"
         };
         refused(release.archives("0.2.0", &directory), needle);
         let after: Vec<_> = names
@@ -2258,6 +2286,10 @@ fn archives_reject_mid_build_source_and_head_changes() {
             "--",
             "provider/resources.go",
         ]);
+        f.write(
+            "provider/cmd/pulumi-resource-busbar/schema-embed.json",
+            VALID_SCHEMA,
+        );
         f.git(&["reset", "-q", "--hard", "refs/tags/v0.2.0"]);
     }
 }
