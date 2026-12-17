@@ -137,7 +137,7 @@ func TestExplicitEmptyTokenDoesNotActivateAmbientEnvCredential(t *testing.T) {
 				"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
 				"token":    resource.MakeSecret(resource.NewStringProperty("")),
 			},
-			want: `explicit empty "token"`,
+			want: `"token" is empty (explicitly set or from an empty BUSBAR_ADMIN_TOKEN)`,
 		},
 		{
 			name: "empty endpoint",
@@ -145,7 +145,7 @@ func TestExplicitEmptyTokenDoesNotActivateAmbientEnvCredential(t *testing.T) {
 				"endpoint": resource.NewStringProperty(""),
 				"token":    resource.MakeSecret(resource.NewStringProperty("explicit-token")),
 			},
-			want: `explicit empty "endpoint"`,
+			want: `"endpoint" is empty (explicitly set or from an empty BUSBAR_ENDPOINT)`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,5 +191,47 @@ func TestExplicitEmptyTokenDoesNotActivateAmbientEnvCredential(t *testing.T) {
 	}
 	if _, err := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: omittedCheck.GetInputs()}); err != nil {
 		t.Fatalf("expected omitted credentials to configure from ambient env, got %v", err)
+	}
+}
+
+func TestEmptyEnvCredentialReportsEnvSource(t *testing.T) {
+	t.Setenv("BUSBAR_ADMIN_TOKEN", "")
+	t.Setenv("BUSBAR_ENDPOINT", "https://explicit.example:8081")
+
+	ctx := context.Background()
+	schemaBytes, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := pf.NewProviderServer(ctx, nil, Provider(), pf.ProviderMetadata{PackageSchema: schemaBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate Go/Python SDK injecting "" when BUSBAR_ADMIN_TOKEN is set to empty.
+	inputs, err := plugin.MarshalProperties(resource.PropertyMap{
+		"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
+		"token":    resource.MakeSecret(resource.NewStringProperty("")),
+	}, plugin.MarshalOptions{KeepSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResp, checkErr := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
+		Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::empty-env",
+		News: inputs,
+	})
+	want := `from an empty BUSBAR_ADMIN_TOKEN`
+	matched := checkErr != nil && strings.Contains(checkErr.Error(), want)
+	for _, failure := range checkResp.GetFailures() {
+		if strings.Contains(failure.GetReason(), want) {
+			matched = true
+		}
+	}
+	if checkErr == nil && len(checkResp.GetFailures()) == 0 {
+		if _, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: checkResp.GetInputs()}); cfgErr != nil && strings.Contains(cfgErr.Error(), want) {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("expected error containing %q, checkErr=%v failures=%v", want, checkErr, checkResp.GetFailures())
 	}
 }

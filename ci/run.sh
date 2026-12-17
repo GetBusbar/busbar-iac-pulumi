@@ -26,16 +26,24 @@ command -v node >/dev/null || { echo "Node.js is required on the CI runner" >&2;
 command -v npm >/dev/null || { echo "npm is required on the CI runner" >&2; exit 1; }
 (
     cd sdk/nodejs
+    lockfile="../../ci/nodejs-package-lock.json"
+    if [ ! -f "$lockfile" ]; then
+        echo "Missing pinned Node.js lockfile: $lockfile" >&2
+        exit 1
+    fi
+    cleanup_nodejs() {
+        rm -f package-lock.json
+        if [ -f package.json.ci-backup ]; then
+            mv package.json.ci-backup package.json
+        fi
+    }
+    trap cleanup_nodejs EXIT
     if grep -Fq '"${VERSION}"' package.json; then
         cp package.json package.json.ci-backup
-        trap 'mv package.json.ci-backup package.json' EXIT
         sed 's/"[$]{VERSION}"/"0.0.0"/' package.json.ci-backup > package.json
     fi
-    if [ -f package-lock.json ]; then
-        npm ci --include=dev --no-audit --no-fund
-    else
-        npm install --include=dev --no-audit --no-fund --no-package-lock
-    fi
+    cp "$lockfile" package-lock.json
+    npm ci --include=dev --ignore-scripts --no-audit --no-fund
     npm test
 )
 cargo test --locked --manifest-path tools/sdk-tool/Cargo.toml
