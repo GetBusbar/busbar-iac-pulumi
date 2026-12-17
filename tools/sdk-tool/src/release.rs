@@ -1112,6 +1112,8 @@ impl<R: Runner> Release<R> {
         let commit = self.run_env(
             &[
                 "git",
+                "-c",
+                "commit.gpgSign=false",
                 "commit-tree",
                 tree.as_str(),
                 "-p",

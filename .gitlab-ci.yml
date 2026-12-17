@@ -45,9 +45,17 @@ ci:
   before_script:
     - . ci/go-setup.sh
   script:
-    - |   # retired -protected runner tags and BUSBAR_POOL_SUFFIX are refused
-      bad=$(awk '/^[[:space:]]*tags:.*(-protected|BUSBAR_POOL_SUFFIX)/ {print FILENAME":"FNR": "$0}' .gitlab-ci.yml)
-      if [ -n "$bad" ]; then echo "FAIL: retired -protected runner tags or BUSBAR_POOL_SUFFIX found:"; echo "$bad"; exit 1; fi
+    - |   # retired protected runner tags and pool-suffix variable are refused
+      bad=$(awk '
+        /^[[:space:]]*bad=\$\(awk/ { in_guard = 1; next }
+        in_guard && /^[[:space:]]*if \[ -n "\$bad" \]/ { in_guard = 0; next }
+        in_guard { next }
+        { line = $0; sub(/#.*$/, "", line) }
+        line ~ /^[[:space:]]*(tags:|-[[:space:]]).*-protected([[:space:]"\x27\],]|$)/ || line ~ /BUSBAR_POOL_SUFFIX/ {
+          print FILENAME":"FNR": "$0
+        }
+      ' .gitlab-ci.yml)
+      if [ -n "$bad" ]; then echo "FAIL: retired protected runner tags or pool-suffix variable found:"; echo "$bad"; exit 1; fi
     - sh ci/run.sh
   after_script:
     - chmod -R u+w "$CI_BUILDS_DIR/go-path" "$CI_PROJECT_DIR/.go" 2>/dev/null || true # leave this slot removable

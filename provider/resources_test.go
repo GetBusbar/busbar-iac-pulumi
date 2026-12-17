@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/getbusbar/pulumi-busbar/provider/pkg/version"
@@ -125,24 +126,55 @@ func TestExplicitEmptyTokenDoesNotActivateAmbientEnvCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inputs, err := plugin.MarshalProperties(resource.PropertyMap{
-		"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
-		"token":    resource.MakeSecret(resource.NewStringProperty("")),
-	}, plugin.MarshalOptions{KeepSecrets: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkResp, checkErr := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
-		Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::explicit",
-		News: inputs,
-	})
-	if checkErr == nil && len(checkResp.GetFailures()) == 0 {
-		_, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{
-			Args: checkResp.GetInputs(),
+	for _, tc := range []struct {
+		name  string
+		props resource.PropertyMap
+		want  string
+	}{
+		{
+			name: "empty token",
+			props: resource.PropertyMap{
+				"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
+				"token":    resource.MakeSecret(resource.NewStringProperty("")),
+			},
+			want: `explicit empty "token"`,
+		},
+		{
+			name: "empty endpoint",
+			props: resource.PropertyMap{
+				"endpoint": resource.NewStringProperty(""),
+				"token":    resource.MakeSecret(resource.NewStringProperty("explicit-token")),
+			},
+			want: `explicit empty "endpoint"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs, err := plugin.MarshalProperties(tc.props, plugin.MarshalOptions{KeepSecrets: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkResp, checkErr := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
+				Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::explicit",
+				News: inputs,
+			})
+			matched := checkErr != nil && strings.Contains(checkErr.Error(), tc.want)
+			for _, failure := range checkResp.GetFailures() {
+				if strings.Contains(failure.GetReason(), tc.want) {
+					matched = true
+				}
+			}
+			if checkErr == nil && len(checkResp.GetFailures()) == 0 {
+				_, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{
+					Args: checkResp.GetInputs(),
+				})
+				if cfgErr != nil && strings.Contains(cfgErr.Error(), tc.want) {
+					matched = true
+				}
+			}
+			if !matched {
+				t.Fatalf("expected error containing %q, checkErr=%v failures=%v", tc.want, checkErr, checkResp.GetFailures())
+			}
 		})
-		if cfgErr == nil {
-			t.Fatal("expected explicit empty token to fail configuration instead of activating BUSBAR_ADMIN_TOKEN")
-		}
 	}
 
 	// Omitting token/endpoint still falls back to ambient environment variables.
