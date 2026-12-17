@@ -21,20 +21,18 @@ A [Pulumi](https://www.pulumi.com) provider that manages [Busbar](https://github
 ### Plugin
 
 ```bash
-pulumi plugin install resource busbar --server github://api.github.com/getbusbar
+pulumi plugin install resource busbar v0.2.0 --server github://api.github.com/getbusbar
 ```
+
+(For Busbar 1.5.5, install `v0.1.4`; Busbar 1.6.0 requires `v0.2.0+` once released.)
 
 ### TypeScript / JavaScript
 
-```bash
-npm install @getbusbar/pulumi-busbar
-```
+The `@getbusbar/pulumi-busbar` package is generated in [`sdk/nodejs/`](sdk/nodejs/) and is not yet published to npm; build and install it from a local checkout (`make build_nodejs`).
 
 ### Python
 
-```bash
-pip install pulumi_busbar
-```
+The `pulumi_busbar` package is generated in [`sdk/python/`](sdk/python/) and is not yet published to PyPI; build and install it from a local checkout (`make build_python`).
 
 ### Go
 
@@ -87,7 +85,7 @@ Config apply documents, including resource outputs, are treated as Pulumi secret
 
 ## Building and testing
 
-This repository bridges the published upstream Terraform provider version pinned in `provider/go.mod` and `provider/shim/go.mod`. Only the re-export shim uses a local `replace` directive. The upstream provider's implementation is in an `internal/` package. To expose `provider.New` to the bridge, the repository uses a small re-export shim (`provider/shim/busbarshim`) whose import path descends from the upstream module root.
+This repository bridges the upstream Terraform provider revision pinned in `provider/go.mod` and `provider/shim/go.mod`. Only the re-export shim uses a local `replace` directive. The upstream provider's implementation is in an `internal/` package. To expose `provider.New` to the bridge, the repository uses a small re-export shim (`provider/shim/busbarshim`) whose import path descends from the upstream module root.
 
 Generation requires:
 

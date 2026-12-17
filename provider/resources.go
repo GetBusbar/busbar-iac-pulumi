@@ -174,6 +174,10 @@ func Provider() tfbridge.ProviderInfo {
 }
 
 func rejectExplicitEmptyCredentials(vars resource.PropertyMap, _ shim.ResourceConfig) error {
+	envVars := map[resource.PropertyKey]string{
+		"token":    "BUSBAR_ADMIN_TOKEN",
+		"endpoint": "BUSBAR_ENDPOINT",
+	}
 	for _, key := range []resource.PropertyKey{"token", "endpoint"} {
 		v, ok := vars[key]
 		if !ok {
@@ -183,7 +187,7 @@ func rejectExplicitEmptyCredentials(vars resource.PropertyMap, _ shim.ResourceCo
 			v = v.SecretValue().Element
 		}
 		if v.IsString() && v.StringValue() == "" {
-			return fmt.Errorf("explicit empty %q is not allowed; omit it to use the environment fallback", key)
+			return fmt.Errorf("%q is empty (explicitly set or from an empty %s); set a non-empty value", key, envVars[key])
 		}
 	}
 	return nil
