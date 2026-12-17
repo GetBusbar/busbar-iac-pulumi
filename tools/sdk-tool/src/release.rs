@@ -105,15 +105,7 @@ fn argument_userinfo(arg: &str) -> Option<(usize, &str)> {
         return None;
     }
     let token_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let delim_end = rest[..token_end]
-        .find(authority_delimiter)
-        .unwrap_or(token_end);
-    let end = if rest[..delim_end].contains('@') {
-        delim_end
-    } else {
-        token_end
-    };
-    let (userinfo, _) = rest[..end].rsplit_once('@')?;
+    let (userinfo, _) = rest[..token_end].rsplit_once('@')?;
     Some((prefix.len() + 3, userinfo))
 }
 
@@ -141,10 +133,10 @@ fn redact_url_credentials(mut text: &str) -> String {
         let delim_end = text[..token_end]
             .find(authority_delimiter)
             .unwrap_or(token_end);
-        let authority_end = if text[..delim_end].contains('@') || !text[..token_end].contains('@') {
-            delim_end
-        } else {
+        let authority_end = if text[..token_end].contains('@') {
             token_end
+        } else {
+            delim_end
         };
         let end = if let Some(q) = quote {
             let quoted_end = text[..authority_end].find(q).unwrap_or(authority_end);
@@ -273,7 +265,14 @@ mod redaction_tests {
 
     #[test]
     fn redacts_userinfo_containing_authority_delimiters() {
-        for userinfo in ["bot:ab/cd", "bot:ab?cd", "bot:ab#cd", "bot:a/b?c#d"] {
+        for userinfo in [
+            "bot:ab/cd",
+            "bot:ab?cd",
+            "bot:ab#cd",
+            "bot:a/b?c#d",
+            "bot:a@b/c",
+            "bot:a@b?c#d",
+        ] {
             let remote = format!("https://{userinfo}@github.com/GetBusbar/pulumi-busbar.git");
             assert_eq!(
                 redact_argument(&remote),
@@ -470,7 +469,7 @@ impl Runner for System {
         // shown unless the caller handles an expected failure itself.
         let stderr = redact_diagnostic(&String::from_utf8_lossy(&output.stderr), &cmd.args);
         if !cmd.quiet {
-            eprint!("{stderr}");
+            let _ = write!(std::io::stderr(), "{stderr}");
         }
         if !output.status.success() {
             return Err(Error::Command {
@@ -1221,7 +1220,14 @@ impl<R: Runner> Release<R> {
             }
             self.run_env(&["git", "write-tree"], &env)?
         };
-        let date = self.run(&["git", "show", "-s", "--format=%cI", source.as_str()])?;
+        let date = self.run(&[
+            "git",
+            "show",
+            "-s",
+            "--no-show-signature",
+            "--format=%cI",
+            source.as_str(),
+        ])?;
         let bot = "github-actions[bot]";
         let email = "41898282+github-actions[bot]@users.noreply.github.com";
         let env = [
@@ -1516,6 +1522,8 @@ impl<R: Runner> Release<R> {
                 "PATCH",
                 "-F",
                 "draft=false",
+                "-f",
+                "make_latest=legacy",
             ])?;
         }
         Ok(())
@@ -1554,13 +1562,20 @@ impl<R: Runner> Release<R> {
             });
         let (download, path) = match primary {
             Ok(result) => result,
-            Err(_) if stage_dir.is_none() && std::env::temp_dir() != download_root => {
-                let dir = TempDir::new(".busbar-release-download-")
-                    .map_err(|error| failure(&std::env::temp_dir(), error))?;
-                let path = dir.path().join(name);
-                command.stdout_file = Some(path.clone());
-                self.runner.run(&command)?;
-                (dir, path)
+            Err(primary_error) if stage_dir.is_none() && std::env::temp_dir() != download_root => {
+                let fallback = TempDir::new(".busbar-release-download-")
+                    .map_err(|error| failure(&std::env::temp_dir(), error))
+                    .and_then(|dir| {
+                        let path = dir.path().join(name);
+                        command.stdout_file = Some(path.clone());
+                        self.runner.run(&command)?;
+                        Ok((dir, path))
+                    });
+                fallback.map_err(|fallback_error| {
+                    Error::Failure(format!(
+                        "{primary_error}; fallback download failed: {fallback_error}"
+                    ))
+                })?
             }
             Err(error) => return Err(error),
         };

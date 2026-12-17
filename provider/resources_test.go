@@ -380,3 +380,68 @@ func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
 		})
 	}
 }
+
+func TestHookDiffSetsDeleteBeforeReplaceOnImmutableGrantChange(t *testing.T) {
+	ctx := context.Background()
+	schemaBytes, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := pf.NewProviderServer(ctx, nil, Provider(), pf.ProviderMetadata{PackageSchema: schemaBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgInputs, err := plugin.MarshalProperties(resource.PropertyMap{
+		"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
+		"token":    resource.MakeSecret(resource.NewStringProperty("explicit-token")),
+	}, plugin.MarshalOptions{KeepSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: cfgInputs}); err != nil {
+		t.Fatalf("Configure failed: %v", err)
+	}
+
+	base := resource.PropertyMap{
+		"name":   resource.NewStringProperty("quality-ranker"),
+		"kind":   resource.NewStringProperty("gate"),
+		"module": resource.NewStringProperty("guardrails"),
+		"prompt": resource.NewStringProperty("rw"),
+		"user":   resource.NewStringProperty("ro"),
+	}
+	olds, err := plugin.MarshalProperties(base, plugin.MarshalOptions{KeepSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		field string
+		value string
+	}{
+		{"kind", "tap"},
+		{"prompt", "no"},
+		{"user", "no"},
+	} {
+		t.Run("replace_"+tc.field, func(t *testing.T) {
+			next := base.Copy()
+			next[resource.PropertyKey(tc.field)] = resource.NewStringProperty(tc.value)
+			news, err := plugin.MarshalProperties(next, plugin.MarshalOptions{KeepSecrets: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			diffResp, err := server.Diff(ctx, &pulumirpc.DiffRequest{
+				Id:        "quality-ranker",
+				Urn:       "urn:pulumi:dev::test::busbar:index/hook:Hook::ranker",
+				OldInputs: olds,
+				Olds:      olds,
+				News:      news,
+			})
+			if err != nil {
+				t.Fatalf("Diff(%s) failed: %v", tc.field, err)
+			}
+			if !diffResp.GetDeleteBeforeReplace() {
+				t.Fatalf("Diff(%s): DeleteBeforeReplace=false, replaces=%v; want true", tc.field, diffResp.GetReplaces())
+			}
+		})
+	}
+}

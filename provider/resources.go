@@ -107,8 +107,9 @@ func Provider() tfbridge.ProviderInfo {
 				},
 			},
 			"busbar_hook": {
-				Tok:       tfbridge.MakeResource(mainPkg, mainMod, "Hook"),
-				ComputeID: tfbridge.DelegateIDField("name", mainPkg, repositoryURL),
+				Tok:                 tfbridge.MakeResource(mainPkg, mainMod, "Hook"),
+				ComputeID:           tfbridge.DelegateIDField("name", mainPkg, repositoryURL),
+				DeleteBeforeReplace: true,
 				Fields: map[string]*tfbridge.SchemaInfo{
 					// Keep the canonical field name instead of pluralizing this list.
 					"phase":    {Name: "phase"},
