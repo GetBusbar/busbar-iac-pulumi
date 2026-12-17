@@ -19,9 +19,6 @@ set -eu
     go vet ./...
     go test -timeout 20m ./...
 )
-if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
-    export PATH="/opt/homebrew/bin:$PATH"
-fi
 command -v node >/dev/null || { echo "Node.js is required on the CI runner" >&2; exit 1; }
 command -v npm >/dev/null || { echo "npm is required on the CI runner" >&2; exit 1; }
 (

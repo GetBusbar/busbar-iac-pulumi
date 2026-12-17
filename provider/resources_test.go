@@ -235,3 +235,64 @@ func TestEmptyEnvCredentialReportsEnvSource(t *testing.T) {
 		t.Fatalf("expected error containing %q, checkErr=%v failures=%v", want, checkErr, checkResp.GetFailures())
 	}
 }
+
+func TestOmittedInputWithEmptyEnvCredentialFails(t *testing.T) {
+	ctx := context.Background()
+	schemaBytes, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := pf.NewProviderServer(ctx, nil, Provider(), pf.ProviderMetadata{PackageSchema: schemaBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name     string
+		tokenEnv string
+		epEnv    string
+		props    resource.PropertyMap
+	}{
+		{
+			name:     "omitted-token-empty-env",
+			tokenEnv: "",
+			epEnv:    "https://explicit.example:8081",
+			props: resource.PropertyMap{
+				"endpoint": resource.NewStringProperty("https://explicit.example:8081"),
+			},
+		},
+		{
+			name:     "omitted-endpoint-empty-env",
+			tokenEnv: "valid-token",
+			epEnv:    "",
+			props: resource.PropertyMap{
+				"token": resource.MakeSecret(resource.NewStringProperty("valid-token")),
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("BUSBAR_ADMIN_TOKEN", tc.tokenEnv)
+			t.Setenv("BUSBAR_ENDPOINT", tc.epEnv)
+
+			inputs, err := plugin.MarshalProperties(tc.props, plugin.MarshalOptions{KeepSecrets: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkResp, checkErr := server.CheckConfig(ctx, &pulumirpc.CheckRequest{
+				Urn:  "urn:pulumi:dev::test::pulumi:providers:busbar::" + tc.name,
+				News: inputs,
+			})
+			rejected := checkErr != nil || len(checkResp.GetFailures()) > 0
+			if !rejected {
+				if _, cfgErr := server.Configure(ctx, &pulumirpc.ConfigureRequest{Args: checkResp.GetInputs()}); cfgErr != nil {
+					rejected = true
+				}
+			}
+			if !rejected {
+				t.Fatalf("expected omitted credential with empty env var to be rejected, but CheckConfig and Configure both succeeded")
+			}
+		})
+	}
+}
