@@ -25,7 +25,7 @@ go_sha256=e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57
 go_tgz="$CI_PROJECT_DIR/.go/dl/go1.26.11.darwin-arm64.tar.gz"
 mkdir -p "$CI_PROJECT_DIR/.go/dl"
 if ! echo "$go_sha256  $go_tgz" | shasum -a 256 -c - >/dev/null 2>&1; then
-    curl -fsSL --retry 3 -o "$go_tgz" https://go.dev/dl/go1.26.11.darwin-arm64.tar.gz || exit 1
+    curl --disable --connect-timeout 10 --max-time 300 -fsSL --retry 3 -o "$go_tgz" https://go.dev/dl/go1.26.11.darwin-arm64.tar.gz || exit 1
     echo "$go_sha256  $go_tgz" | shasum -a 256 -c - || exit 1
 fi
 rm -rf "$CI_BUILDS_DIR/go-tool"

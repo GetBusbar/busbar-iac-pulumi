@@ -143,7 +143,9 @@ impl Fixture {
             } else {
                 "pulumi-resource-busbar"
             };
-            let binary_path = scratch.path().join(format!("{system}-{arch}-{binary_name}"));
+            let binary_path = scratch
+                .path()
+                .join(format!("{system}-{arch}-{binary_name}"));
             fs::write(&binary_path, format!("fixture {name}")).unwrap();
             let archive_path = directory.join(&name);
             write_tar_gz(
@@ -1705,6 +1707,8 @@ fn rejects_unsupported_versions_and_stale_python_sdk() {
         "0.2.0; echo bad",
         "0.2",
         "0.02.0",
+        "0.18446744073709551616.0",
+        "1.0.18446744073709551616",
         "",
     ] {
         assert!(
@@ -1712,7 +1716,7 @@ fn rejects_unsupported_versions_and_stale_python_sdk() {
             "{version}"
         );
     }
-    for version in ["0.2.0", "1.0.0", "0.10.21"] {
+    for version in ["0.2.0", "1.0.0", "0.10.21", "1.18446744073709551615.0"] {
         assert!(validate_version(version).is_ok(), "{version}");
     }
     let f = Fixture::new();
@@ -1978,7 +1982,10 @@ fn provider_publication_rejects_non_archive_files_with_matching_checksums() {
     let mut release = Release::new(
         &f.root,
         mock(|cmd: &Cmd| {
-            panic!("touched GitHub or git before rejecting non-archive asset: {:?}", cmd.args);
+            panic!(
+                "touched GitHub or git before rejecting non-archive asset: {:?}",
+                cmd.args
+            );
         }),
     )
     .with_stage_dir(&f.root);
@@ -2042,7 +2049,10 @@ fn provider_publication_isolates_staged_assets_from_in_place_source_writes() {
     .with_stage_dir(&f.root);
     release.publish_provider("0.2.0", &directory).unwrap();
     assert!(mutated.get());
-    assert_eq!(sha256::hex_digest(&uploaded_first.borrow()), original_digest);
+    assert_eq!(
+        sha256::hex_digest(&uploaded_first.borrow()),
+        original_digest
+    );
 }
 
 #[test]
@@ -2100,7 +2110,11 @@ fn archives_reject_invalid_embedded_provider_schema() {
         .collect();
     let builds = Cell::new(0);
     let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
-    for broken in ["{not valid json", "{}", r#"{"name":"other","resources":{}}"#] {
+    for broken in [
+        "{not valid json",
+        "{}",
+        r#"{"name":"other","resources":{}}"#,
+    ] {
         f.write(
             "provider/cmd/pulumi-resource-busbar/schema-embed.json",
             broken,
@@ -2170,7 +2184,12 @@ fn sdk_publication_supports_explicit_github_repo_from_gitlab_checkout() {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let code = cli(
-        &["publish-sdk", "0.2.0", "--github-repo", "GetBusbar/pulumi-busbar"],
+        &[
+            "publish-sdk",
+            "0.2.0",
+            "--github-repo",
+            "GetBusbar/pulumi-busbar",
+        ],
         &mut release,
         &mut out,
         &mut err,
