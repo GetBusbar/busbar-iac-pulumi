@@ -583,6 +583,7 @@ fn provider_publication_verifies_tag_and_keeps_failed_uploads_in_draft() {
                 if cmd.after("--method") == Some("PATCH") {
                     assert!(final_inventory.get());
                     assert_eq!(cmd.after("-F"), Some("draft=false"));
+                    assert_eq!(cmd.after("-f"), Some("make_latest=legacy"));
                     published.set(true);
                     return ok("");
                 }
@@ -1860,6 +1861,7 @@ fn provider_publication_retries_after_partial_sibling_stage() {
             assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com", RELEASE_API]));
             if cmd.after("--method") == Some("PATCH") {
                 assert_eq!(cmd.after("-F"), Some("draft=false"));
+                assert_eq!(cmd.after("-f"), Some("make_latest=legacy"));
                 published.set(true);
                 return ok("");
             }
@@ -2226,7 +2228,10 @@ fn archives_reject_mid_build_source_and_head_changes() {
                 builds.set(builds.get() + 1);
                 if builds.get() == 3 {
                     if kind == "source" {
-                        f.write("provider/resources.go", "package busbar\n// edited mid-build\n");
+                        f.write(
+                            "provider/resources.go",
+                            "package busbar\n// edited mid-build\n",
+                        );
                     } else {
                         f.git(&["commit", "--allow-empty", "-qm", "moved head"]);
                     }
@@ -2246,7 +2251,13 @@ fn archives_reject_mid_build_source_and_head_changes() {
             .map(|name| fs::read(directory.join(name)).unwrap())
             .collect();
         assert_eq!(before, after, "archives modified on {kind} change");
-        f.git(&["checkout", "-q", "refs/tags/v0.2.0", "--", "provider/resources.go"]);
+        f.git(&[
+            "checkout",
+            "-q",
+            "refs/tags/v0.2.0",
+            "--",
+            "provider/resources.go",
+        ]);
         f.git(&["reset", "-q", "--hard", "refs/tags/v0.2.0"]);
     }
 }
@@ -2257,7 +2268,12 @@ fn provider_publication_reports_both_stage_errors_when_fallback_fails() {
     let (directory, names) = f.provider_assets();
     let mut release = Release::new(
         &f.root,
-        mock(|cmd: &Cmd| panic!("reached external tool after staging failure: {:?}", cmd.args)),
+        mock(|cmd: &Cmd| {
+            panic!(
+                "reached external tool after staging failure: {:?}",
+                cmd.args
+            )
+        }),
     );
     let sibling_root = fs::canonicalize(directory.parent().unwrap()).unwrap();
     let err = release
@@ -2278,7 +2294,10 @@ fn provider_publication_reports_both_stage_errors_when_fallback_fails() {
     assert!(err.contains("primary parent unwritable"), "{err}");
     assert!(err.contains("fallback staging failed"), "{err}");
     assert!(err.contains("fallback disk full"), "{err}");
-    assert!(err.contains(&expected_source.display().to_string()), "{err}");
+    assert!(
+        err.contains(&expected_source.display().to_string()),
+        "{err}"
+    );
     assert!(err.contains(".busbar-release-assets-"), "{err}");
     assert!(err.contains(" -> "), "{err}");
 }
