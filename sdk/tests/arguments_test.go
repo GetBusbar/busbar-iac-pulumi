@@ -286,6 +286,43 @@ func TestVirtualKeyConstructorsPreserveOptionBackingArray(t *testing.T) {
 	}
 }
 
+type virtualKeyNameMocks struct {
+	argumentMocks
+	names sync.Map
+}
+
+func (m *virtualKeyNameMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if name := args.Inputs["name"]; args.TypeToken == "busbar:index/virtualKey:VirtualKey" && name.IsString() {
+		m.names.Store(args.Name, name.StringValue())
+	}
+	return args.Name, args.Inputs, nil
+}
+
+func TestVirtualKeyConstructorSnapshotsReusedArguments(t *testing.T) {
+	mocks := &virtualKeyNameMocks{}
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		args := &busbar.VirtualKeyArgs{}
+		for i := 0; i < 8; i++ {
+			// Reuse and mutate one args value right after each constructor returns.
+			args.Name = pulumi.StringPtr(fmt.Sprintf("team-%d", i))
+			if _, err := busbar.NewVirtualKey(ctx, fmt.Sprintf("reused-key-%d", i), args); err != nil {
+				return err
+			}
+		}
+		args.Name = pulumi.StringPtr("mutated")
+		return nil
+	}, pulumi.WithMocks("project", "stack", mocks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		got, _ := mocks.names.Load(fmt.Sprintf("reused-key-%d", i))
+		if want := fmt.Sprintf("team-%d", i); got != want {
+			t.Fatalf("reused-key-%d registered name %v, want %q", i, got, want)
+		}
+	}
+}
+
 type readSecretMocks struct{ argumentMocks }
 
 func (readSecretMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {

@@ -95,3 +95,31 @@ test("config keeps managed documents secret and accepts redacted readback", { ti
     assert.equal(unwrapRpcSecret(input), document);
     assert.equal(await new Promise(resolve => read.document.apply(resolve)), undefined);
 });
+
+test("lookups reject empty ids instead of registering new resources", { timeout: 10000 }, async () => {
+    await mocksReady;
+    for (const [Resource, name] of [[VirtualKey, "VirtualKey"], [Hook, "Hook"], [Config, "Config"]]) {
+        const resourceName = `empty-id-${name}`;
+        for (const id of ["", undefined]) {
+            assert.throws(() => Resource.get(resourceName, id), new RegExp(`${name}\\.get requires a non-empty id`));
+        }
+        assert.equal(registrations.has(resourceName), false);
+    }
+});
+
+test("explicitly empty secret inputs reach registration", { timeout: 10000 }, async () => {
+    await mocksReady;
+    const hook = new Hook("empty-settings", { kind: "gate", module: "ranker", settings: "" });
+    const config = new Config("empty-document", { document: "" });
+    const provider = new Provider("empty-client-key", { clientKeyPem: "" });
+    for (const [resource, name, key] of [
+        [hook, "empty-settings", "settings"],
+        [config, "empty-document", "document"],
+        [provider, "empty-client-key", "clientKeyPem"],
+    ]) {
+        await new Promise(resolve => resource.id.apply(resolve));
+        const input = registrations.get(name).inputs[key];
+        assert.ok(isRpcSecret(input), `${name} ${key} must be secret`);
+        assert.equal(unwrapRpcSecret(input), "");
+    }
+});
