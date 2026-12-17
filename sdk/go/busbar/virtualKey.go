@@ -70,7 +70,7 @@ type VirtualKey struct {
 	Enabled pulumi.BoolOutput `pulumi:"enabled"`
 	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
 	ExpiresAt pulumi.IntPtrOutput `pulumi:"expiresAt"`
-	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 	ExpiresIn pulumi.StringPtrOutput `pulumi:"expiresIn"`
 	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
 	Group pulumi.StringPtrOutput `pulumi:"group"`
@@ -151,7 +151,7 @@ type virtualKeyState struct {
 	Enabled *bool `pulumi:"enabled"`
 	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
 	ExpiresAt *int `pulumi:"expiresAt"`
-	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 	ExpiresIn *string `pulumi:"expiresIn"`
 	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
 	Group *string `pulumi:"group"`
@@ -180,7 +180,7 @@ type VirtualKeyState struct {
 	Enabled pulumi.BoolPtrInput
 	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
 	ExpiresAt pulumi.IntPtrInput
-	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 	ExpiresIn pulumi.StringPtrInput
 	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
 	Group pulumi.StringPtrInput
@@ -211,7 +211,7 @@ type virtualKeyArgs struct {
 	Enabled *bool `pulumi:"enabled"`
 	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
 	ExpiresAt *int `pulumi:"expiresAt"`
-	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 	ExpiresIn *string `pulumi:"expiresIn"`
 	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
 	Group *string `pulumi:"group"`
@@ -231,7 +231,7 @@ type VirtualKeyArgs struct {
 	Enabled pulumi.BoolPtrInput
 	// Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
 	ExpiresAt pulumi.IntPtrInput
-	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+	// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 	ExpiresIn pulumi.StringPtrInput
 	// The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
 	Group pulumi.StringPtrInput
@@ -350,7 +350,7 @@ func (o VirtualKeyOutput) ExpiresAt() pulumi.IntPtrOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.IntPtrOutput { return v.ExpiresAt }).(pulumi.IntPtrOutput)
 }
 
-// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+// Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
 func (o VirtualKeyOutput) ExpiresIn() pulumi.StringPtrOutput {
 	return o.ApplyT(func(v *VirtualKey) pulumi.StringPtrOutput { return v.ExpiresIn }).(pulumi.StringPtrOutput)
 }

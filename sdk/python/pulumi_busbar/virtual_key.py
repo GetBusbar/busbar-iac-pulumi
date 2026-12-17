@@ -33,7 +33,7 @@ class VirtualKeyArgs:
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
         :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
@@ -96,7 +96,7 @@ class VirtualKeyArgs:
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "expires_in")
 
@@ -176,7 +176,7 @@ class _VirtualKeyState:
         :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
         :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
@@ -265,7 +265,7 @@ class _VirtualKeyState:
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "expires_in")
 
@@ -422,7 +422,7 @@ class VirtualKey(pulumi.CustomResource):
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
         :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
@@ -547,7 +547,7 @@ class VirtualKey(pulumi.CustomResource):
         :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
         :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
@@ -612,7 +612,7 @@ class VirtualKey(pulumi.CustomResource):
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
         """
         return pulumi.get(self, "expires_in")
 

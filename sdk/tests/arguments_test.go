@@ -528,3 +528,56 @@ func TestRedactedResourceReadbackAndManagedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type providerSecretMocks struct {
+	argumentMocks
+	want          map[resource.PropertyKey]string
+	registrations *atomic.Int32
+}
+
+func (m providerSecretMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {
+	if args.TypeToken == "pulumi:providers:busbar" {
+		m.registrations.Add(1)
+		for key, want := range m.want {
+			v, ok := args.Inputs[key]
+			if !ok || !v.IsSecret() || !v.SecretValue().Element.IsString() || v.SecretValue().Element.StringValue() != want {
+				return "", nil, fmt.Errorf("provider input %q must be secret with value %q, got %#v", key, want, v)
+			}
+		}
+	}
+	return args.Name, args.Inputs, nil
+}
+
+func TestProviderRegistersCredentialsAsSecrets(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		env  string
+		args *busbar.ProviderArgs
+		want map[resource.PropertyKey]string
+	}{
+		{
+			"explicit", "ambient-token",
+			&busbar.ProviderArgs{Token: pulumi.StringPtr("explicit-token"), ClientKeyPem: pulumi.StringPtr("client-key")},
+			map[resource.PropertyKey]string{"token": "explicit-token", "clientKeyPem": "client-key"},
+		},
+		{
+			"environment", "environment-token", nil,
+			map[resource.PropertyKey]string{"token": "environment-token"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("BUSBAR_ADMIN_TOKEN", test.env)
+			mocks := providerSecretMocks{want: test.want, registrations: &atomic.Int32{}}
+			err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+				_, err := busbar.NewProvider(ctx, "provider", test.args)
+				return err
+			}, pulumi.WithMocks("project", "stack", mocks))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if count := mocks.registrations.Load(); count != 1 {
+				t.Fatalf("got %d provider registrations, want 1", count)
+			}
+		})
+	}
+}

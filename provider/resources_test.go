@@ -58,6 +58,13 @@ func TestHookIdentityUsesName(t *testing.T) {
 	}
 }
 
+func TestHookPhaseKeepsSingularName(t *testing.T) {
+	field := Provider().Resources["busbar_hook"].Fields["phase"]
+	if field == nil || field.Name != "phase" {
+		t.Fatal("busbar_hook.phase must keep its singular name; the bridge would otherwise pluralize the list to phases")
+	}
+}
+
 func TestVirtualKeyCredentialsMayBeAbsent(t *testing.T) {
 	fields := Provider().Resources["busbar_virtual_key"].Fields
 	for _, name := range []string{"expires_at", "issued_public_id", "issued_secret", "token"} {

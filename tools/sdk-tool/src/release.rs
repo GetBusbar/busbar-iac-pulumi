@@ -162,17 +162,66 @@ fn redact_diagnostic(text: &str, args: &[String]) -> String {
     let mut text = text.to_string();
     // Replacing known userinfo also covers bare credentials, raw URLs, and
     // complete key=URL arguments, regardless of how the subprocess quotes them.
-    for (_, userinfo) in args.iter().filter_map(|arg| argument_userinfo(arg)) {
-        if !userinfo.is_empty() {
-            text = text.replace(userinfo, REDACTED);
+    for arg in args {
+        let Some((start, userinfo)) = argument_userinfo(arg) else {
+            continue;
+        };
+        if userinfo.is_empty() || is_ssh_login(&arg[..start - 3], userinfo) {
+            continue;
         }
+        text = text.replace(userinfo, REDACTED);
     }
     redact_url_credentials(&text)
 }
 
+/// An SSH login name (`git` in `ssh://git@github.com/...`) is not a secret, and
+/// replacing such a common word everywhere would hide hosts and paths.
+fn is_ssh_login(prefix: &str, userinfo: &str) -> bool {
+    let scheme = prefix.rsplit('=').next().unwrap_or(prefix);
+    ["ssh", "git+ssh", "ssh+git"]
+        .iter()
+        .any(|ssh| scheme.eq_ignore_ascii_case(ssh))
+        && !userinfo.contains(':')
+}
+
 #[cfg(test)]
 mod redaction_tests {
-    use super::{redact_argument, redact_url_credentials};
+    use super::{redact_argument, redact_diagnostic, redact_url_credentials};
+
+    fn ls_remote(remote: &str) -> Vec<String> {
+        ["git", "ls-remote", "--refs", "--", remote]
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn ssh_login_name_is_not_redacted_from_diagnostics() {
+        let args = ls_remote("ssh://git@github.com/GetBusbar/pulumi-busbar.git");
+        let stderr = "ssh: connect to host github.com port 22: Connection refused\n\
+                      fatal: Could not read from remote repository 'ssh://git@github.com/GetBusbar/pulumi-busbar.git'";
+        assert_eq!(
+            redact_diagnostic(stderr, &args),
+            "ssh: connect to host github.com port 22: Connection refused\n\
+             fatal: Could not read from remote repository 'ssh://REDACTED@github.com/GetBusbar/pulumi-busbar.git'"
+        );
+    }
+
+    #[test]
+    fn secret_userinfo_is_redacted_everywhere_in_diagnostics() {
+        for (remote, secret) in [
+            (
+                "https://tok3n@github.com/GetBusbar/pulumi-busbar.git",
+                "tok3n",
+            ),
+            ("ssh://user:s3cret@host/repo.git", "user:s3cret"),
+        ] {
+            let stderr = format!("fatal: auth failed for {secret}; remote {remote}");
+            let redacted = redact_diagnostic(&stderr, &ls_remote(remote));
+            assert!(!redacted.contains(secret), "{redacted}");
+            assert!(redacted.contains("REDACTED"), "{redacted}");
+        }
+    }
 
     #[test]
     fn redacts_structured_push_url() {
