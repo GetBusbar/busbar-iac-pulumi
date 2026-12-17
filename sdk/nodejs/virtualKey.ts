@@ -81,7 +81,7 @@ export class VirtualKey extends pulumi.CustomResource {
      */
     declare public readonly expiresAt: pulumi.Output<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
      */
     declare public readonly expiresIn: pulumi.Output<string | undefined>;
     /**
@@ -187,7 +187,7 @@ export interface VirtualKeyState {
      */
     expiresAt?: pulumi.Input<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
      */
     expiresIn?: pulumi.Input<string | undefined>;
     /**
@@ -241,7 +241,7 @@ export interface VirtualKeyArgs {
      */
     expiresAt?: pulumi.Input<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with expires*at. Unset with expires*at unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
      */
     expiresIn?: pulumi.Input<string | undefined>;
     /**

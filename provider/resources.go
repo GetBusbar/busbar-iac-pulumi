@@ -193,21 +193,81 @@ func rejectExplicitEmptyCredentials(vars resource.PropertyMap, _ shim.ResourceCo
 	return nil
 }
 
-// literalAPINames matches whole API names only, never a prefix of a longer identifier.
-var literalAPINames = regexp.MustCompile(`\b(BUSBAR_CONFIG_OVERLAY|issue_aws_credential)\b`)
+// snakeIdentifiers matches whole identifiers with an internal underscore, never part of a longer one.
+var snakeIdentifiers = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b`)
 
 var backtickRuns = regexp.MustCompile("`+")
 
-// appendDocText appends text, quoting literal API names unless it is inside a code span.
-func appendDocText(edited, text []byte, outsideCode bool) []byte {
-	if outsideCode {
-		text = literalAPINames.ReplaceAll(text, []byte("`${1}`"))
+// quotableIdentifiers returns the snake_case identifiers in text that stand
+// alone, skipping parts of paths, dotted names and hyphenated words.
+func quotableIdentifiers(text []byte) [][]int {
+	var found [][]int
+	for _, match := range snakeIdentifiers.FindAllIndex(text, -1) {
+		start, end := match[0], match[1]
+		if start > 0 && bytes.IndexByte([]byte("/.-"), text[start-1]) >= 0 {
+			continue
+		}
+		if end < len(text) && (text[end] == '/' || text[end] == '-' ||
+			(text[end] == '.' && end+1 < len(text) && isAlphanumeric(text[end+1]))) {
+			continue
+		}
+		found = append(found, match)
 	}
-	return append(edited, text...)
+	return found
+}
+
+func isAlphanumeric(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// quoteSnakeIdentifiers backticks standalone snake_case identifiers outside
+// inline code when the line holds two or more of their underscores, which
+// Markdown can pair into emphasis (config_generation ... config_generation
+// would read config*generation). Lines with a single underscore are left
+// alone because the bridge rewrites quoted names into language-specific
+// property names.
+func quoteSnakeIdentifiers(line []byte) []byte {
+	// Text between alternate backtick runs is an inline code span; leave spans as written.
+	runs := backtickRuns.FindAllIndex(line, -1)
+	segments := make([][]byte, 0, len(runs)+1)
+	start := 0
+	for _, run := range runs {
+		segments = append(segments, line[start:run[0]])
+		start = run[1]
+	}
+	segments = append(segments, line[start:])
+	underscores := 0
+	for k := 0; k < len(segments); k += 2 {
+		for _, match := range quotableIdentifiers(segments[k]) {
+			underscores += bytes.Count(segments[k][match[0]:match[1]], []byte("_"))
+		}
+	}
+	if underscores < 2 {
+		return line
+	}
+	var edited []byte
+	for k, segment := range segments {
+		if k%2 == 0 {
+			last := 0
+			for _, match := range quotableIdentifiers(segment) {
+				edited = append(edited, segment[last:match[0]]...)
+				edited = append(edited, '`')
+				edited = append(edited, segment[match[0]:match[1]]...)
+				edited = append(edited, '`')
+				last = match[1]
+			}
+			segment = segment[last:]
+		}
+		edited = append(edited, segment...)
+		if k < len(runs) {
+			edited = append(edited, line[runs[k][0]:runs[k][1]]...)
+		}
+	}
+	return edited
 }
 
 // prepareUpstreamDocs runs before the bridge translates HCL examples and parses
-// Markdown. Keep examples self-contained and literal API names out of emphasis.
+// Markdown. Keep examples self-contained and identifiers out of emphasis.
 func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
 	adminToken := []byte("var.busbar_admin_token")
 	if bytes.Contains(content, adminToken) {
@@ -223,16 +283,7 @@ func prepareUpstreamDocs(_ string, content []byte) ([]byte, error) {
 		if inCode {
 			continue
 		}
-		// Text between alternate backtick runs is an inline code span; leave spans as written.
-		runs := backtickRuns.FindAllIndex(line, -1)
-		var edited []byte
-		start := 0
-		for k, run := range runs {
-			edited = appendDocText(edited, line[start:run[0]], k%2 == 0)
-			edited = append(edited, line[run[0]:run[1]]...)
-			start = run[1]
-		}
-		lines[i] = appendDocText(edited, line[start:], len(runs)%2 == 0)
+		lines[i] = quoteSnakeIdentifiers(line)
 	}
 	return bytes.Join(lines, []byte("\n")), nil
 }

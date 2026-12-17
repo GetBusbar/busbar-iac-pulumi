@@ -103,7 +103,7 @@ export class Config extends pulumi.CustomResource {
     }
 
     /**
-     * Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+     * Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
      */
     declare public /*out*/ readonly configVersion: pulumi.Output<number>;
     /**
@@ -146,7 +146,7 @@ export class Config extends pulumi.CustomResource {
  */
 export interface ConfigState {
     /**
-     * Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+     * Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
      */
     configVersion?: pulumi.Input<number | undefined>;
     /**

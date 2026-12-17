@@ -48,7 +48,7 @@ class _ConfigState:
         """
         Input properties used for looking up and filtering Config resources.
 
-        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
         :param pulumi.Input[_builtins.str] document: The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
         """
         if config_version is not None:
@@ -60,7 +60,7 @@ class _ConfigState:
     @pulumi.getter(name="configVersion")
     def config_version(self) -> pulumi.Input[Optional[_builtins.int]]:
         """
-        Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+        Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
         """
         return pulumi.get(self, "config_version")
 
@@ -293,7 +293,7 @@ class Config(pulumi.CustomResource):
         :param str resource_name: The unique name of the resulting resource.
         :param pulumi.Input[str] id: The unique provider ID of the resource to lookup.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
         :param pulumi.Input[_builtins.str] document: The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
         """
         opts = pulumi.ResourceOptions.merge(opts, pulumi.ResourceOptions(id=id))
@@ -308,7 +308,7 @@ class Config(pulumi.CustomResource):
     @pulumi.getter(name="configVersion")
     def config_version(self) -> pulumi.Output[_builtins.int]:
         """
-        Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+        Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
         """
         return pulumi.get(self, "config_version")
 

@@ -112,7 +112,7 @@ import (
 type Config struct {
 	pulumi.CustomResourceState
 
-	// Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
 	ConfigVersion pulumi.IntOutput `pulumi:"configVersion"`
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document pulumi.StringPtrOutput `pulumi:"document"`
@@ -175,14 +175,14 @@ func GetConfig(ctx *pulumi.Context,
 
 // Input properties used for looking up and filtering Config resources.
 type configState struct {
-	// Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
 	ConfigVersion *int `pulumi:"configVersion"`
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document *string `pulumi:"document"`
 }
 
 type ConfigState struct {
-	// Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
 	ConfigVersion pulumi.IntPtrInput
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document pulumi.StringPtrInput
@@ -290,7 +290,7 @@ func (o ConfigOutput) ToConfigOutputWithContext(ctx context.Context) ConfigOutpu
 	return o
 }
 
-// Records the gateway's durable config*generation on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit config*generation.
+// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
 func (o ConfigOutput) ConfigVersion() pulumi.IntOutput {
 	return o.ApplyT(func(v *Config) pulumi.IntOutput { return v.ConfigVersion }).(pulumi.IntOutput)
 }
