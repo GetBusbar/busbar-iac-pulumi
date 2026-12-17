@@ -260,6 +260,7 @@ pub fn verify_tar_gz(path: &Path, expected_members: &[&str]) -> Result<(), Strin
         let _ = stderr.read_to_string(&mut stderr_text);
     }
     let status = child.wait().map_err(|error| format!("gzip: {error}"))?;
+    parsed?;
     if !status.success() {
         let detail = stderr_text.trim();
         return if detail.is_empty() {
@@ -268,7 +269,7 @@ pub fn verify_tar_gz(path: &Path, expected_members: &[&str]) -> Result<(), Strin
             Err(format!("gzip decompression failed: {detail}"))
         };
     }
-    parsed
+    Ok(())
 }
 
 /// Publish a complete directory on the same filesystem, retaining the prior
