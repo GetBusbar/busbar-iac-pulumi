@@ -69,7 +69,7 @@ fn ci_runs_every_check_and_fails_fast() {
     assert!(run.is_file(), "sequential CI entry point missing");
     let temporary = temp();
     let fixture = temporary.path();
-    for directory in ["provider", "sdk", "bin"] {
+    for directory in ["provider", "sdk", "bin", "ci"] {
         std::fs::create_dir(fixture.join(directory)).unwrap();
     }
     std::fs::create_dir(fixture.join("provider/shim")).unwrap();
@@ -77,6 +77,10 @@ fn ci_runs_every_check_and_fails_fast() {
     write(
         &fixture.join("sdk/nodejs/package.json"),
         r#"{"version":"${VERSION}"}"#,
+    );
+    write(
+        &fixture.join("ci/nodejs-package-lock.json"),
+        r#"{"name":"@getbusbar/pulumi-busbar","lockfileVersion":3}"#,
     );
     let stub = r#"#!/bin/sh
 name=${PWD##*/}
@@ -99,7 +103,7 @@ count=$(wc -l < "$LOG" | tr -d ' ')
     commands.splice(
         commands.len() - 1..commands.len() - 1,
         [
-            "nodejs:install --include=dev --no-audit --no-fund --no-package-lock",
+            "nodejs:ci --include=dev --ignore-scripts --no-audit --no-fund",
             "nodejs:test",
         ],
     );
@@ -141,6 +145,10 @@ count=$(wc -l < "$LOG" | tr -d ' ')
         assert_eq!(
             read(&fixture.join("sdk/nodejs/package.json")),
             r#"{"version":"${VERSION}"}"#
+        );
+        assert!(
+            !fixture.join("sdk/nodejs/package-lock.json").exists(),
+            "temporary package-lock.json must be cleaned up"
         );
     }
 }
