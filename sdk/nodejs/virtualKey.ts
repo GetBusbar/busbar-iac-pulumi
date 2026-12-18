@@ -47,6 +47,9 @@ export class VirtualKey extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     public static get(name: string, id: pulumi.Input<pulumi.ID>, state?: VirtualKeyState, opts?: pulumi.CustomResourceOptions): VirtualKey {
+        if (!id) {
+            throw new Error("VirtualKey.get requires a non-empty id");
+        }
         return new VirtualKey(name, <any>state, { ...opts, id: id });
     }
 
@@ -138,11 +141,11 @@ export class VirtualKey extends pulumi.CustomResource {
             resourceInputs["group"] = state?.group;
             resourceInputs["issue"] = state?.issue;
             resourceInputs["issuedPublicId"] = state?.issuedPublicId;
-            resourceInputs["issuedSecret"] = state?.issuedSecret ? pulumi.secret(state.issuedSecret) : undefined;
+            resourceInputs["issuedSecret"] = state?.issuedSecret === undefined ? undefined : pulumi.secret(state.issuedSecret);
             resourceInputs["labels"] = state?.labels;
             resourceInputs["name"] = state?.name;
             resourceInputs["state"] = state?.state;
-            resourceInputs["token"] = state?.token ? pulumi.secret(state.token) : undefined;
+            resourceInputs["token"] = state?.token === undefined ? undefined : pulumi.secret(state.token);
         } else {
             const args = argsOrState as VirtualKeyArgs | undefined;
             resourceInputs["allowedPools"] = args?.allowedPools;

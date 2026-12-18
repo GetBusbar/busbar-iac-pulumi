@@ -97,7 +97,7 @@ printf '%s:%s\n' "$name" "$*" >> "$LOG"
 count=$(wc -l < "$LOG" | tr -d ' ')
 [ "$count" != "$FAIL_AT" ] || exit 19
 "#;
-    for executable in ["go", "cargo", "node", "npm"] {
+    for executable in ["go", "cargo", "node", "npm", "make"] {
         let path = fixture.join("bin").join(executable);
         write(&path, stub);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -123,6 +123,7 @@ count=$(wc -l < "$LOG" | tr -d ' ')
             "shim:test -timeout 20m ./...",
         ],
     );
+    commands.push("repo:drift");
     for failure in 0..=commands.len() {
         let log = fixture.join("commands");
         write(&log, "");
@@ -281,6 +282,21 @@ fn examples_and_literal_identifiers_survive_generation() {
     assert!(description.contains("busbar.GetInfo(ctx)"));
     assert!(description.contains("pulumi.String(current.Version)"));
     assert!(description.contains("pulumi.ToStringArray(current.AuthModules)"));
+    // The bridge demotes a markdown H1 into a malformed "## #" heading.
+    assert!(
+        description.starts_with("Read the gateway version"),
+        "{description}"
+    );
+    assert!(
+        !read(&root.join("provider/cmd/pulumi-resource-busbar/schema-embed.json")).contains("## #")
+    );
+    for relative in [
+        "sdk/nodejs/getInfo.ts",
+        "sdk/go/busbar/getInfo.go",
+        "sdk/python/pulumi_busbar/get_info.py",
+    ] {
+        assert!(!read(&root.join(relative)).contains("## #"), "{relative}");
+    }
 
     for relative in ["sdk/nodejs/hook.ts", "sdk/go/busbar/hook.go"] {
         let hook_doc = read(&root.join(relative));
@@ -349,10 +365,12 @@ fn node_package_points_at_compiler_output_and_copies_version_metadata() {
         package.get("types").and_then(Value::as_str),
         Some("bin/index.d.ts")
     );
-    assert!(at(&package, &["scripts", "build"])
-        .as_str()
-        .unwrap()
-        .contains("bin/package.json"));
+    assert!(
+        at(&package, &["scripts", "build"])
+            .as_str()
+            .unwrap()
+            .contains("bin/package.json")
+    );
     assert_eq!(
         at(&package, &["scripts", "prepack"]).as_str(),
         Some("npm run build")
@@ -414,7 +432,10 @@ fn creation_only_credentials_can_be_absent() {
 #[test]
 fn virtual_key_credentials_are_secret_in_schema() {
     let schema = schema();
-    let vk = at(&schema, &["resources", "busbar:index/virtualKey:VirtualKey"]);
+    let vk = at(
+        &schema,
+        &["resources", "busbar:index/virtualKey:VirtualKey"],
+    );
     for properties in [
         at(vk, &["properties"]),
         at(vk, &["stateInputs", "properties"]),
@@ -506,11 +527,11 @@ fn config_yaml_example_escapes_env_placeholder() {
         .split_once("\n```")
         .expect("Config yaml example closing fence");
     assert!(
-        yaml_block.contains("sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        yaml_block.contains("env: BUSBAR_ADMIN_TOKEN"),
         "{yaml_block}"
     );
     assert!(
-        !yaml_block.contains("sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        !yaml_block.contains("${BUSBAR_") || yaml_block.contains("$${BUSBAR_"),
         "{yaml_block}"
     );
 }
@@ -698,20 +719,26 @@ fn hook_on_empty_is_optional_in_schema_and_sdks() {
         at(hook, &["properties", "onEmpty", "type"]).as_str(),
         Some("string")
     );
-    assert!(at(hook, &["required"])
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|name| name.as_str() != Some("onEmpty")));
+    assert!(
+        at(hook, &["required"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|name| name.as_str() != Some("onEmpty"))
+    );
 
     let root = root();
-    assert!(read(&root.join("sdk/nodejs/hook.ts"))
-        .contains("declare public readonly onEmpty: pulumi.Output<string | undefined>;"));
+    assert!(
+        read(&root.join("sdk/nodejs/hook.ts"))
+            .contains("declare public readonly onEmpty: pulumi.Output<string | undefined>;")
+    );
     let go = read(&root.join("sdk/go/busbar/hook.go"));
     assert!(go.contains("OnEmpty pulumi.StringPtrOutput `pulumi:\"onEmpty\"`"));
     assert!(go.contains("func (o HookOutput) OnEmpty() pulumi.StringPtrOutput"));
-    assert!(read(&root.join("sdk/python/pulumi_busbar/hook.py"))
-        .contains("def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:"));
+    assert!(
+        read(&root.join("sdk/python/pulumi_busbar/hook.py"))
+            .contains("def on_empty(self) -> pulumi.Output[Optional[_builtins.str]]:")
+    );
 }
 
 #[test]
@@ -737,10 +764,12 @@ fn redacted_resource_outputs_are_optional_secrets_in_schema_and_sdks() {
     ] {
         let token = format!("busbar:index/{file}:{resource}");
         let spec = at(&schema, &["resources", &token]);
-        assert!(!at(spec, &["required"])
-            .as_array()
-            .unwrap()
-            .contains(&Value::str(field)));
+        assert!(
+            !at(spec, &["required"])
+                .as_array()
+                .unwrap()
+                .contains(&Value::str(field))
+        );
         for section in ["properties", "inputProperties"] {
             assert_eq!(at(spec, &[section, field, "secret"]).as_bool(), Some(true));
         }

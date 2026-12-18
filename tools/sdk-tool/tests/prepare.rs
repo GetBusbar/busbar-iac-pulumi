@@ -152,10 +152,8 @@ fn go_stock() -> Edits {
                 ),
             ),
             copy_opts.clone(),
+            copy_args.clone(),
         ];
-        if name != "VirtualKey" {
-            edits.push(copy_args.clone());
-        }
         edits.push(edit(
             &format!("{name}Array{{resource}} // resource is returned by New{name}."),
             &format!("{name}Array{{ {name}Args{{...}} }}"),
@@ -200,7 +198,10 @@ fn nodejs_stock() -> Edits {
                     "export declare const clientKeyPem: pulumi.Output<string> | undefined;",
                     "export declare const clientKeyPem: string | undefined;",
                 ),
-                edit("__config.getSecret(\"clientKeyPem\")", "__config.get(\"clientKeyPem\")"),
+                edit(
+                    "__config.getSecret(\"clientKeyPem\")",
+                    "__config.get(\"clientKeyPem\")",
+                ),
                 edit(
                     "export declare const token: pulumi.Output<string> | undefined;",
                     "export declare const token: string | undefined;",
@@ -213,39 +214,69 @@ fn nodejs_stock() -> Edits {
         ),
         (
             "provider.ts".to_string(),
-            vec![edit(
-                "const token = args?.token ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token !== undefined ? pulumi.secret(token) : undefined;",
-                "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
-            )],
+            vec![
+                edit(
+                    "const token = args?.token ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token !== undefined ? pulumi.secret(token) : undefined;",
+                    "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
+                ),
+                node_args_secret("clientKeyPem"),
+            ],
         ),
         (
             "config_.ts".to_string(),
-            vec![edit(
-                "resourceInputs[\"document\"] = state?.document ? pulumi.secret(state.document) : undefined;",
-                "resourceInputs[\"document\"] = state?.document;",
-            )],
+            vec![
+                node_get_guard("Config"),
+                node_state_secret("document"),
+                node_args_secret("document"),
+            ],
         ),
         (
             "hook.ts".to_string(),
-            vec![edit(
-                "resourceInputs[\"settings\"] = state?.settings ? pulumi.secret(state.settings) : undefined;",
-                "resourceInputs[\"settings\"] = state?.settings;",
-            )],
+            vec![
+                node_get_guard("Hook"),
+                node_state_secret("settings"),
+                node_args_secret("settings"),
+            ],
         ),
         (
             "virtualKey.ts".to_string(),
             vec![
-                edit(
-                    "resourceInputs[\"issuedSecret\"] = state?.issuedSecret ? pulumi.secret(state.issuedSecret) : undefined;",
-                    "resourceInputs[\"issuedSecret\"] = state?.issuedSecret;",
-                ),
-                edit(
-                    "resourceInputs[\"token\"] = state?.token ? pulumi.secret(state.token) : undefined;",
-                    "resourceInputs[\"token\"] = state?.token;",
-                ),
+                node_get_guard("VirtualKey"),
+                node_state_secret("issuedSecret"),
+                node_state_secret("token"),
             ],
         ),
     ]
+}
+
+fn node_get_guard(class: &str) -> (String, String) {
+    let lookup = format!("        return new {class}(name, <any>state, {{ ...opts, id: id }});");
+    edit(
+        &format!(
+            "): {class} {{\n        if (!id) {{\n            throw new Error(\"{class}.get requires a non-empty id\");\n        }}\n{lookup}"
+        ),
+        &format!("): {class} {{\n{lookup}"),
+    )
+}
+
+fn node_state_secret(key: &str) -> (String, String) {
+    edit(
+        &format!(
+            "resourceInputs[\"{key}\"] = state?.{key} === undefined ? undefined : pulumi.secret(state.{key});"
+        ),
+        &format!("resourceInputs[\"{key}\"] = state?.{key};"),
+    )
+}
+
+fn node_args_secret(key: &str) -> (String, String) {
+    edit(
+        &format!(
+            "resourceInputs[\"{key}\"] = args?.{key} === undefined ? undefined : pulumi.secret(args.{key});"
+        ),
+        &format!(
+            "resourceInputs[\"{key}\"] = args?.{key} ? pulumi.secret(args.{key}) : undefined;"
+        ),
+    )
 }
 
 fn python_stock() -> Edits {
@@ -253,8 +284,14 @@ fn python_stock() -> Edits {
         (
             "pulumi_busbar/config/__init__.pyi".to_string(),
             vec![
-                edit("client_key_pem: Optional[pulumi.Output[str]]", "clientKeyPem: Optional[str]"),
-                edit("token: Optional[pulumi.Output[str]]", "token: Optional[str]"),
+                edit(
+                    "client_key_pem: Optional[pulumi.Output[str]]",
+                    "clientKeyPem: Optional[str]",
+                ),
+                edit(
+                    "token: Optional[pulumi.Output[str]]",
+                    "token: Optional[str]",
+                ),
             ],
         ),
         (
@@ -264,7 +301,10 @@ fn python_stock() -> Edits {
                     "def client_key_pem(self) -> Optional[pulumi.Output[str]]:",
                     "def client_key_pem(self) -> Optional[str]:",
                 ),
-                edit("__config__.get_secret('clientKeyPem')", "__config__.get('clientKeyPem')"),
+                edit(
+                    "__config__.get_secret('clientKeyPem')",
+                    "__config__.get('clientKeyPem')",
+                ),
                 edit(
                     "value = __config__.get('endpoint')\n        return _utilities.get_env('BUSBAR_ENDPOINT') if value is None else value",
                     "return __config__.get('endpoint') or _utilities.get_env('BUSBAR_ENDPOINT')",

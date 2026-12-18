@@ -28,11 +28,22 @@ pulumi plugin install resource busbar v0.2.0 --server github://api.github.com/ge
 
 ### TypeScript / JavaScript
 
-The `@getbusbar/pulumi-busbar` package is generated in [`sdk/nodejs/`](sdk/nodejs/) and is not yet published to npm; build and install it from a local checkout (`make build_nodejs`).
+The `@getbusbar/pulumi-busbar` package is generated in [`sdk/nodejs/`](sdk/nodejs/) and is not yet published to npm. Build it from a local checkout at the release tag, matching the plugin version, then install the packed tarball (a folder install skips the TypeScript build):
+
+```bash
+make build_nodejs VERSION=0.2.0
+(cd sdk/nodejs && npm install && npm pack)
+npm install /path/to/checkout/sdk/nodejs/getbusbar-pulumi-busbar-0.2.0.tgz  # in your project
+```
 
 ### Python
 
-The `pulumi_busbar` package is generated in [`sdk/python/`](sdk/python/) and is not yet published to PyPI; build and install it from a local checkout (`make build_python`).
+The `pulumi_busbar` package is generated in [`sdk/python/`](sdk/python/) and is not yet published to PyPI. Build it from a local checkout at the release tag, matching the plugin version, then install it:
+
+```bash
+make build_python VERSION=0.2.0
+pip install /path/to/checkout/sdk/python  # in your project's environment
+```
 
 ### Go
 
@@ -130,16 +141,17 @@ release publish-sdk "$VERSION" --github-repo GetBusbar/pulumi-busbar      # sdk/
 release publish-provider "$VERSION" --github-repo GetBusbar/pulumi-busbar
 ```
 
-`publish-sdk` and `publish-provider` take `--github-repo OWNER/REPO` to choose the GitHub repository to publish to. This is useful when `origin` does not point to the GitHub repository. Without the option, they use the repository identified by `origin`. The chosen GitHub repository must already have the root tag, with the same object ID as the local tag.
+`publish-sdk` and `publish-provider` take `--github-repo OWNER/REPO` to choose the GitHub repository to publish to. This is useful when `origin` does not point to the GitHub repository. Without the option, they use the repository identified by `origin`, and refuse to run when its fetch and push URLs name different repositories. The chosen GitHub repository must already have the root tag, with the same object ID as the local tag.
 
 The archives cover Linux, macOS and Windows on amd64 and arm64. They use Pulumi's `pulumi-resource-busbar-vVERSION-OS-ARCH.tar.gz` naming and come with a `SHA256SUMS` file. The Windows archive contains the `.exe` binary. Use a separate archive destination for each version. To replace an existing archive set, you need a filesystem on macOS or Linux that supports atomic directory exchange.
 
 The Go module is in `sdk/`, so `publish-sdk` pushes an `sdk/vVERSION` tag. That tag points to a commit of the generated SDK that descends from the root release tag. The root tag is never moved.
 
-- **Retries:** Retries can reuse matching SDK tags and provider assets. If an existing tag or asset conflicts, the release fails and nothing is replaced. On a draft, a retry checks the completed assets, then replaces any incomplete `starter` assets.
+- **Retries:** Retries can reuse matching SDK tags and provider assets. If an existing tag or asset conflicts, the release fails and nothing is replaced. On a draft, a retry checks the completed assets, then replaces any incomplete `starter` assets. Assets are never added to an already-published release.
+- **Archive checks:** Publication refuses an archive whose provider binary is not an executable for its target OS and architecture.
 - **Archives during publication:** Keep the archive files intact while publication runs. Publication uses its staged snapshot, so the archive builder can regenerate the set in the meantime.
 - **v2 releases:** Before you extend the release version check for v2, migrate `sdk/go.mod` and its imports to a `/v2` module path.
-- **Prereleases:** Prereleases are not published.
+- **Prereleases:** Prereleases are not published, and a GitHub release marked as a prerelease is refused. `0.0.0` is not releasable, and version components stop at npm's limit (9007199254740991).
 
 The npm and PyPI packages are built and published separately, from the same tag checkout, after `publish-sdk`.
 

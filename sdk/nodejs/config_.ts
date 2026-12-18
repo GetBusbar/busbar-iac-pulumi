@@ -22,14 +22,11 @@ import * as utilities from "./utilities";
  * // no-op on the gateway (there is no "unapply"); it only drops Terraform's tracking.
  * const running = new busbar.Config("running", {document: JSON.stringify({
  *     config: {
- *         config_version: 1,
- *         pools: {
- *             models: {
- *                 "claude-sonnet": {
- *                     provider: "anthropic",
- *                     max_concurrent: 8,
- *                     max_requests: -1,
- *                 },
+ *         models: {
+ *             "claude-sonnet": {
+ *                 provider: "anthropic",
+ *                 max_concurrent: 8,
+ *                 max_requests: -1,
  *             },
  *         },
  *         providers: {
@@ -42,8 +39,8 @@ import * as utilities from "./utilities";
  *         "identity-providers": {
  *             "admin-tokens": {
  *                 module: "admin-tokens",
- *                 settings: {
- *                     sha256: "${BUSBAR_ADMIN_TOKEN_SHA256}",
+ *                 token: {
+ *                     env: "BUSBAR_ADMIN_TOKEN",
  *                 },
  *             },
  *         },
@@ -85,6 +82,9 @@ export class Config extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     public static get(name: string, id: pulumi.Input<pulumi.ID>, state?: ConfigState, opts?: pulumi.CustomResourceOptions): Config {
+        if (!id) {
+            throw new Error("Config.get requires a non-empty id");
+        }
         return new Config(name, <any>state, { ...opts, id: id });
     }
 
@@ -125,13 +125,13 @@ export class Config extends pulumi.CustomResource {
         if (opts.id) {
             const state = argsOrState as ConfigState | undefined;
             resourceInputs["configVersion"] = state?.configVersion;
-            resourceInputs["document"] = state?.document ? pulumi.secret(state.document) : undefined;
+            resourceInputs["document"] = state?.document === undefined ? undefined : pulumi.secret(state.document);
         } else {
             const args = argsOrState as ConfigArgs | undefined;
             if (args?.document === undefined && !opts.urn) {
                 throw new Error("Missing required property 'document'");
             }
-            resourceInputs["document"] = args?.document ? pulumi.secret(args.document) : undefined;
+            resourceInputs["document"] = args?.document === undefined ? undefined : pulumi.secret(args.document);
             resourceInputs["configVersion"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);

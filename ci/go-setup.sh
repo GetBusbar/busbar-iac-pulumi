@@ -50,3 +50,18 @@ tar -C "$CI_BUILDS_DIR/node-tool" -xzf "$node_tgz" || exit 1
 export PATH="$CI_BUILDS_DIR/node-tool/node-${node_version}-darwin-arm64/bin:$PATH"
 node --version || exit 1
 npm --version || exit 1
+
+# `make drift` regenerates the SDKs with the Pulumi CLI that provider/go.mod pins (make check_pulumi verifies it).
+pulumi_version=v3.251.0
+pulumi_sha256=b703869f713ca07f850bf150d3387912644f89adb9283e595cfee38fa7ef842e
+pulumi_tgz="$CI_PROJECT_DIR/.go/dl/pulumi-${pulumi_version}-darwin-arm64.tar.gz"
+if ! echo "$pulumi_sha256  $pulumi_tgz" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl --disable --connect-timeout 10 --max-time 300 -fsSL --retry 3 -o "$pulumi_tgz" "https://github.com/pulumi/pulumi/releases/download/${pulumi_version}/pulumi-${pulumi_version}-darwin-arm64.tar.gz" || exit 1
+    echo "$pulumi_sha256  $pulumi_tgz" | shasum -a 256 -c - || exit 1
+fi
+rm -rf "$CI_BUILDS_DIR/pulumi-tool"
+mkdir -p "$CI_BUILDS_DIR/pulumi-tool"
+tar -C "$CI_BUILDS_DIR/pulumi-tool" -xzf "$pulumi_tgz" || exit 1
+export PATH="$CI_BUILDS_DIR/pulumi-tool/pulumi:$PATH"
+export PULUMI_HOME="$CI_BUILDS_DIR/pulumi-home" PULUMI_SKIP_UPDATE_CHECK=true
+pulumi version || exit 1

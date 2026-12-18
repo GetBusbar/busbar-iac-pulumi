@@ -11,7 +11,7 @@ use sdk_tool::release::{
 };
 use sdk_tool::sha256;
 
-const VALID_SCHEMA: &str = r#"{"name":"busbar","resources":{}}"#;
+const VALID_SCHEMA: &str = r#"{"name":"busbar","provider":{},"resources":{"busbar:index/config:Config":{},"busbar:index/hook:Hook":{},"busbar:index/virtualKey:VirtualKey":{}},"functions":{"busbar:index/getInfo:getInfo":{}}}"#;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -149,7 +149,11 @@ impl Fixture {
             let binary_path = scratch
                 .path()
                 .join(format!("{system}-{arch}-{binary_name}"));
-            fs::write(&binary_path, format!("fixture {name}")).unwrap();
+            fs::write(
+                &binary_path,
+                executable(system, arch, format!("fixture {name}").as_bytes()),
+            )
+            .unwrap();
             let archive_path = directory.join(&name);
             write_tar_gz(
                 &archive_path,
@@ -186,6 +190,42 @@ impl Fixture {
         .map(|name| (name.to_string(), self.read(name)))
         .collect()
     }
+}
+
+/// A minimal 64-bit executable header for `system`/`arch` followed by `payload`.
+fn executable(system: &str, arch: &str, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = match system {
+        "linux" => {
+            let mut elf = vec![0u8; 64];
+            elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            let machine: u16 = if arch == "amd64" { 0x3e } else { 0xb7 };
+            elf[18..20].copy_from_slice(&machine.to_le_bytes());
+            elf
+        }
+        "darwin" => {
+            let mut macho = vec![0u8; 32];
+            macho[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+            let cpu: u32 = if arch == "amd64" {
+                0x0100_0007
+            } else {
+                0x0100_000c
+            };
+            macho[4..8].copy_from_slice(&cpu.to_le_bytes());
+            macho
+        }
+        "windows" => {
+            let mut pe = vec![0u8; 0x86];
+            pe[..2].copy_from_slice(b"MZ");
+            pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+            pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+            let machine: u16 = if arch == "amd64" { 0x8664 } else { 0xaa64 };
+            pe[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+            pe
+        }
+        other => panic!("unexpected system {other}"),
+    };
+    bytes.extend_from_slice(payload);
+    bytes
 }
 
 /// The tag/API answers every provider-publication test shares.
@@ -508,13 +548,13 @@ fn provider_metadata(names: &[String], draft: bool, rest: bool) -> String {
             }
         })
         .collect();
-    let (id, tag, draft_key) = if rest {
-        ("id", "tag_name", "draft")
+    let (id, tag, draft_key, prerelease_key) = if rest {
+        ("id", "tag_name", "draft", "prerelease")
     } else {
-        ("databaseId", "tagName", "isDraft")
+        ("databaseId", "tagName", "isDraft", "isPrerelease")
     };
     format!(
-        r#"{{"{id}":42,"{tag}":"v0.2.0","{draft_key}":{draft},"assets":[{}]}}"#,
+        r#"{{"{id}":42,"{tag}":"v0.2.0","{draft_key}":{draft},"{prerelease_key}":false,"assets":[{}]}}"#,
         assets.join(",")
     )
 }
@@ -626,7 +666,7 @@ fn provider_publication_checks_every_existing_asset_before_upload() {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
         big_contents.push((state >> 56) as u8);
     }
-    fs::write(&big_bin, &big_contents).unwrap();
+    fs::write(&big_bin, executable("linux", "arm64", &big_contents)).unwrap();
     fs::write(&license, b"Apache-2.0\n").unwrap();
     write_tar_gz(
         &directory.join(name),
@@ -718,7 +758,7 @@ fn provider_publication_uses_explicit_github_repo_from_gitlab_checkout() {
     let mut release = Release::new(
         &f.root,
         mock(|cmd: &Cmd| {
-            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+            if cmd.starts_with(&["git", "remote", "get-url"]) {
                 return ok("https://github.com/GetBusbar/busbar-iac-pulumi.git");
             }
             if cmd.starts_with(&["git", "rev-parse"]) {
@@ -1168,6 +1208,7 @@ fn sdk_publication_checks_and_uses_the_push_url() {
     f.git(&["remote", "set-url", "--push", "origin", mirror]);
     let other = f.temporary.path().join("other.git");
     let other = other.to_str().unwrap();
+    git(f.temporary.path(), &["init", "--bare", "-q", other]);
     f.git(&["config", "remote.sdk-tool-publish-0.url", other]);
     f.git(&["config", "remote.sdk-tool-publish-0.pushurl", other]);
     f.git(&["config", &format!("url.{other}.pushInsteadOf"), mirror]);
@@ -1187,6 +1228,13 @@ fn sdk_publication_checks_and_uses_the_push_url() {
         }),
     );
     release.prepare("0.2.0").unwrap();
+    // Fetch and push name different repositories: the provider release would diverge.
+    let original_fetch = f.git(&["remote", "get-url", "origin"]);
+    refused(
+        release.publish_sdk("0.2.0"),
+        "origin fetch and push URLs name different repositories",
+    );
+    f.git(&["remote", "set-url", "origin", mirror]);
     refused(release.publish_sdk("0.2.0"), "missing remote root tag");
 
     f.git(&["push", "-q", "origin", "refs/tags/v0.2.0"]);
@@ -1194,10 +1242,63 @@ fn sdk_publication_checks_and_uses_the_push_url() {
     assert!(f
         .git(&["ls-remote", mirror, "refs/tags/sdk/v0.2.0"])
         .starts_with(&published));
-    let fetch_url = f.git(&["remote", "get-url", "origin"]);
-    assert!(f
-        .git(&["ls-remote", &fetch_url, "refs/tags/sdk/v0.2.0"])
-        .is_empty());
+    for elsewhere in [original_fetch.as_str(), other] {
+        assert!(f
+            .git(&["ls-remote", elsewhere, "refs/tags/sdk/v0.2.0"])
+            .is_empty());
+    }
+}
+
+#[test]
+fn provider_publication_refuses_divergent_origin_fetch_and_push() {
+    let f = Fixture::new();
+    let (directory, _) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if cmd.starts_with(&["git", "remote", "get-url"]) {
+                return ok(if cmd.args.iter().any(|arg| arg == "--push") {
+                    "git@github.com:Fork/pulumi-busbar.git"
+                } else {
+                    "https://github.com/GetBusbar/pulumi-busbar.git"
+                });
+            }
+            if cmd.starts_with(&["git", "rev-parse"]) {
+                return ok("source");
+            }
+            panic!("unexpected call: {:?}", cmd.args);
+        }),
+    )
+    .with_stage_dir(&f.root);
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        "origin fetch and push URLs name different repositories",
+    );
+}
+
+#[test]
+fn sdk_publication_requires_remote_root_tag_to_match_local() {
+    let f = Fixture::new();
+    f.init();
+    let mut release = f.release();
+    release.prepare("0.2.0").unwrap();
+    // Move the remote root tag to a different commit.
+    f.git(&["commit", "-q", "--allow-empty", "-m", "elsewhere"]);
+    let moved = f.git(&["rev-parse", "HEAD"]);
+    f.git(&[
+        "push",
+        "-q",
+        "--force",
+        "origin",
+        &format!("{moved}:refs/tags/v0.2.0"),
+    ]);
+    f.git(&["reset", "-q", "--hard", "v0.2.0"]);
+    release.prepare("0.2.0").unwrap();
+    refused(
+        release.publish_sdk("0.2.0"),
+        "remote v0.2.0 is not the local root release tag",
+    );
+    assert_eq!(f.sdk_tag(), "");
 }
 
 #[test]
@@ -1209,6 +1310,7 @@ fn sdk_publication_rejects_a_second_instead_of_rewrite() {
     let resolved = resolved.to_str().unwrap();
     let other = f.temporary.path().join("other.git");
     let other = other.to_str().unwrap();
+    git(f.temporary.path(), &["init", "--bare", "-q", other]);
     f.git(&["config", &format!("url.{resolved}.insteadOf"), &origin]);
     f.git(&["config", &format!("url.{other}.insteadOf"), resolved]);
 
@@ -1472,7 +1574,7 @@ fn archives_reject_uncommitted_provider_sources() {
     let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
     f.write(
         "provider/cmd/pulumi-resource-busbar/schema-embed.json",
-        r#"{"name":"busbar","resources":{"regenerated":{}}}"#,
+        r#"{"name":"busbar","provider":{},"resources":{"busbar:index/config:Config":{},"busbar:index/hook:Hook":{},"busbar:index/virtualKey:VirtualKey":{},"regenerated":{}},"functions":{"busbar:index/getInfo:getInfo":{}}}"#,
     );
     release.archives("0.2.0", &f.root.join("dist")).unwrap();
     assert_eq!(builds.get(), 6);
@@ -1535,7 +1637,9 @@ fn failed_archives_rerun_preserves_the_previous_set() {
 
 #[test]
 fn provider_publication_rechecks_existing_draft_inventory_by_id() {
-    for unexpected in [false, true] {
+    // An extra asset, or the pre-existing uploaded asset re-uploaded under a new ID.
+    for change in ["none", "extra", "replaced"] {
+        let unexpected = change != "none";
         let f = Fixture::new();
         let (directory, names) = f.provider_assets();
         let uploads = Cell::new(0);
@@ -1564,10 +1668,14 @@ fn provider_publication_rechecks_existing_draft_inventory_by_id() {
                     return ok("");
                 }
                 let mut inventory = names.clone();
-                if unexpected {
+                if change == "extra" {
                     inventory.push("extra.tar.gz".to_string());
                 }
-                ok(&provider_metadata(&inventory, true, true))
+                let metadata = provider_metadata(&inventory, true, true);
+                if change == "replaced" {
+                    return ok(&metadata.replace(r#""id":100,"#, r#""id":900,"#));
+                }
+                ok(&metadata)
             }),
         )
         .with_stage_dir(&f.root);
@@ -1735,6 +1843,10 @@ fn rejects_unsupported_versions_and_stale_python_sdk() {
         "0.02.0",
         "0.18446744073709551616.0",
         "1.0.18446744073709551616",
+        "1.18446744073709551615.0",
+        "0.9007199254740992.0",
+        "1.0.9007199254740992",
+        "0.0.0",
         "",
     ] {
         assert!(
@@ -1742,7 +1854,14 @@ fn rejects_unsupported_versions_and_stale_python_sdk() {
             "{version}"
         );
     }
-    for version in ["0.2.0", "1.0.0", "0.10.21", "1.18446744073709551615.0"] {
+    for version in [
+        "0.0.1",
+        "0.2.0",
+        "1.0.0",
+        "0.10.21",
+        "1.9007199254740991.0",
+        "0.0.9007199254740991",
+    ] {
         assert!(validate_version(version).is_ok(), "{version}");
     }
     let f = Fixture::new();
@@ -1779,7 +1898,7 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
     let mut release = Release::new(
         &f.root,
         mock(|cmd: &Cmd| {
-            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+            if cmd.starts_with(&["git", "remote", "get-url"]) {
                 return ok("https://github.com/GetBusbar/pulumi-busbar.git");
             }
             if cmd.starts_with(&["git", "rev-parse"]) {
@@ -1819,7 +1938,7 @@ fn provider_publication_uses_explicit_stage_dir_and_surfaces_lookup_stderr() {
     let mut failing = Release::new(
         &f.root,
         mock(|cmd: &Cmd| {
-            if cmd.is(&["git", "remote", "get-url", "--all", "origin"]) {
+            if cmd.starts_with(&["git", "remote", "get-url"]) {
                 return ok("https://github.com/GetBusbar/pulumi-busbar.git");
             }
             if cmd.starts_with(&["git", "rev-parse"]) {
@@ -2141,6 +2260,14 @@ fn archives_reject_invalid_embedded_provider_schema() {
         "{not valid json",
         "{}",
         r#"{"name":"other","resources":{}}"#,
+        r#"{"name":"busbar","provider":{},"resources":{},"functions":{}}"#,
+        VALID_SCHEMA
+            .replace(r#""busbar:index/hook:Hook":{},"#, "")
+            .as_str(),
+        VALID_SCHEMA
+            .replace(r#","functions":{"busbar:index/getInfo:getInfo":{}}"#, "")
+            .as_str(),
+        VALID_SCHEMA.replace(r#""provider":{},"#, "").as_str(),
     ] {
         f.write(
             "provider/cmd/pulumi-resource-busbar/schema-embed.json",
@@ -2258,7 +2385,7 @@ fn archives_reject_mid_build_source_and_head_changes() {
                     } else {
                         f.write(
                             "provider/cmd/pulumi-resource-busbar/schema-embed.json",
-                            r#"{"name":"busbar","resources":{"busbar:index:Changed":{}}}"#,
+                            r#"{"name":"busbar","provider":{},"resources":{"busbar:index/config:Config":{},"busbar:index/hook:Hook":{},"busbar:index/virtualKey:VirtualKey":{},"busbar:index:Changed":{}},"functions":{"busbar:index/getInfo:getInfo":{}}}"#,
                         );
                     }
                 }
@@ -2368,4 +2495,330 @@ fn fixture_git_isolation_removes_repo_override_env_vars() {
         fs::canonicalize(String::from_utf8_lossy(&output.stdout).trim()).unwrap(),
         fs::canonicalize(&f.root).unwrap()
     );
+}
+
+/// Rebuild archive `names[index]` around `binary` and refresh SHA256SUMS.
+fn replace_archive(directory: &Path, names: &[String], index: usize, member: &str, binary: &[u8]) {
+    let scratch = temp();
+    let binary_path = scratch.path().join("binary");
+    let license = scratch.path().join("LICENSE");
+    fs::write(&binary_path, binary).unwrap();
+    fs::write(&license, b"Apache-2.0\n").unwrap();
+    write_tar_gz(
+        &directory.join(&names[index]),
+        &[
+            Member {
+                name: member,
+                path: &binary_path,
+                mode: 0o755,
+            },
+            Member {
+                name: "LICENSE",
+                path: &license,
+                mode: 0o644,
+            },
+        ],
+    )
+    .unwrap();
+    let sums: String = names[..names.len() - 1]
+        .iter()
+        .map(|name| checksum_line(&directory.join(name)).unwrap())
+        .collect();
+    fs::write(directory.join("SHA256SUMS"), sums).unwrap();
+}
+
+#[test]
+fn provider_publication_rejects_unusable_provider_binaries() {
+    let unix = "pulumi-resource-busbar";
+    let windows = "pulumi-resource-busbar.exe";
+    for (index, member, binary, needle) in [
+        (
+            1,
+            unix,
+            b"#!/bin/sh\necho fixture\n".to_vec(),
+            "not a 64-bit little-endian ELF",
+        ),
+        (1, unix, Vec::new(), "not a 64-bit little-endian ELF"),
+        (
+            1,
+            unix,
+            executable("linux", "amd64", b"x"),
+            "not linux/arm64",
+        ),
+        (
+            3,
+            unix,
+            executable("linux", "arm64", b"x"),
+            "not a 64-bit little-endian Mach-O",
+        ),
+        (
+            2,
+            unix,
+            executable("darwin", "arm64", b"x"),
+            "not darwin/amd64",
+        ),
+        (
+            5,
+            windows,
+            executable("windows", "amd64", b"x"),
+            "not windows/arm64",
+        ),
+        (4, windows, b"MZ".to_vec(), "not a 64-bit little-endian PE"),
+    ] {
+        let f = Fixture::new();
+        let (directory, names) = f.provider_assets();
+        replace_archive(&directory, &names, index, member, &binary);
+        let mut release = Release::new(
+            &f.root,
+            mock(|cmd: &Cmd| panic!("touched git or GitHub: {:?}", cmd.args)),
+        )
+        .with_stage_dir(&f.root);
+        refused(release.publish_provider("0.2.0", &directory), needle);
+    }
+}
+
+#[test]
+fn provider_publication_refuses_prerelease_metadata() {
+    for stage in ["view", "final"] {
+        let f = Fixture::new();
+        let (directory, names) = f.provider_assets();
+        let published = Cell::new(false);
+        let mut release = Release::new(
+            &f.root,
+            mock(|cmd: &Cmd| {
+                if let Some(answer) = tagged(cmd) {
+                    return answer;
+                }
+                if cmd.starts_with(&["gh", "release", "view"]) {
+                    assert!(cmd.after("--json").unwrap().contains("isPrerelease"));
+                    let metadata = provider_metadata(&[], true, false);
+                    return ok(&if stage == "view" {
+                        metadata.replace(r#""isPrerelease":false"#, r#""isPrerelease":true"#)
+                    } else {
+                        metadata
+                    });
+                }
+                assert_eq!(stage, "final", "mutated a prerelease: {:?}", cmd.args);
+                if cmd.starts_with(&["gh", "release", "upload"]) {
+                    return ok("");
+                }
+                assert!(cmd.starts_with(&["gh", "api", "--hostname", "github.com", RELEASE_API]));
+                if cmd.after("--method") == Some("PATCH") {
+                    published.set(true);
+                    return ok("");
+                }
+                ok(&provider_metadata(&names, true, true)
+                    .replace(r#""prerelease":false"#, r#""prerelease":true"#))
+            }),
+        )
+        .with_stage_dir(&f.root);
+        refused(
+            release.publish_provider("0.2.0", &directory),
+            "release v0.2.0 is marked as a prerelease",
+        );
+        assert!(!published.get());
+    }
+}
+
+#[test]
+fn provider_publication_refuses_additions_to_published_releases() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| {
+            if let Some(answer) = tagged(cmd) {
+                return answer;
+            }
+            if cmd.starts_with(&["gh", "release", "view"]) {
+                return ok(&provider_metadata(&names[..3], false, false));
+            }
+            if let Some(path) = &cmd.stdout_file {
+                fs::copy(directory.join(path.file_name().unwrap()), path).unwrap();
+                return ok("");
+            }
+            panic!("changed a published release: {:?}", cmd.args);
+        }),
+    )
+    .with_stage_dir(&f.root);
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        &format!("published release v0.2.0 is missing assets {}", names[3]),
+    );
+}
+
+#[test]
+fn provider_publication_reports_unreadable_assets_with_their_path() {
+    let f = Fixture::new();
+    let (directory, names) = f.provider_assets();
+    let mut release = Release::new(
+        &f.root,
+        mock(|cmd: &Cmd| panic!("touched git or GitHub: {:?}", cmd.args)),
+    )
+    .with_stage_dir(&f.root);
+    fs::remove_file(directory.join(&names[2])).unwrap();
+    fs::create_dir(directory.join(&names[2])).unwrap();
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        &format!(
+            "release asset is not a regular file: {}",
+            directory.join(&names[2]).display()
+        ),
+    );
+    fs::remove_dir(directory.join(&names[2])).unwrap();
+    refused(
+        release.publish_provider("0.2.0", &directory),
+        &format!("missing release asset: {}", names[2]),
+    );
+    // A destination that is not searchable is an I/O failure, not a missing asset.
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root ignores the mode; only then would the lookup succeed.
+    let result = fs::symlink_metadata(directory.join(&names[0]))
+        .is_err()
+        .then(|| release.publish_provider("0.2.0", &directory));
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+    if let Some(result) = result {
+        match result {
+            Err(Error::Failure(message)) => {
+                assert!(message.contains(&names[0]), "{message}");
+                assert!(!message.contains("missing release asset"), "{message}");
+            }
+            other => panic!("expected an I/O failure, got {other:?}"),
+        }
+    }
+}
+
+fn gzip_to(path: &Path, bytes: &[u8]) {
+    use std::io::Write as _;
+    let mut child = Command::new("gzip")
+        .args(["-n", "-c"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(fs::File::create(path).unwrap())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(bytes).unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn verify_tar_gz_rejects_wrong_members_and_damaged_streams() {
+    let scratch = temp();
+    let binary = scratch.path().join("binary");
+    let license = scratch.path().join("LICENSE");
+    fs::write(&binary, vec![7u8; 2000]).unwrap();
+    fs::write(&license, b"Apache-2.0\n").unwrap();
+    fn member<'a>(name: &'a str, path: &'a Path) -> Member<'a> {
+        Member {
+            name,
+            path,
+            mode: 0o644,
+        }
+    }
+    let expected = ["pulumi-resource-busbar.exe", "LICENSE"];
+    let archive = scratch.path().join("archive.tar.gz");
+    for (members, needle) in [
+        (
+            vec![
+                member("pulumi-resource-busbar", &binary),
+                member("LICENSE", &license),
+            ],
+            "do not match expected",
+        ),
+        (
+            vec![member("pulumi-resource-busbar.exe", &binary)],
+            "do not match expected",
+        ),
+        (
+            vec![
+                member("pulumi-resource-busbar.exe", &binary),
+                member("LICENSE", &license),
+                member("extra", &license),
+            ],
+            "do not match expected",
+        ),
+    ] {
+        write_tar_gz(&archive, &members).unwrap();
+        let error = sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap_err();
+        assert!(error.contains(needle), "{error}");
+    }
+    let mut tar = Vec::new();
+    sdk_tool::archive::write_tar(
+        &mut tar,
+        &[
+            member("pulumi-resource-busbar.exe", &binary),
+            member("LICENSE", &license),
+        ],
+    )
+    .unwrap();
+    gzip_to(&archive, &tar);
+    sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap();
+    let mut corrupt = tar.clone();
+    corrupt[0] ^= 1;
+    for (bytes, needle) in [
+        (corrupt, "tar header checksum mismatch"),
+        (tar[..512 + 100].to_vec(), "truncated tar member"),
+    ] {
+        gzip_to(&archive, &bytes);
+        let error = sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap_err();
+        assert!(error.contains(needle), "{error}");
+    }
+    // A damaged gzip stream reports gzip's own diagnostic.
+    gzip_to(&archive, &tar);
+    let compressed = fs::read(&archive).unwrap();
+    fs::write(&archive, &compressed[..compressed.len() / 2]).unwrap();
+    let error = sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap_err();
+    assert!(error.contains("gzip decompression failed"), "{error}");
+}
+
+#[test]
+fn archives_refuse_destinations_with_unrelated_entries() {
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let (directory, names) = f.provider_assets();
+    let builds = Cell::new(0);
+    let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
+    let check = |release: &mut Release<_>, needle: &str| {
+        let before = snapshot(&directory);
+        refused(release.archives("0.2.0", &directory), needle);
+        assert!(snapshot(&directory) == before, "destination changed");
+    };
+    f.write("dist/notes.txt", "keep me");
+    check(&mut release, "unrelated entry");
+    fs::remove_file(directory.join("notes.txt")).unwrap();
+    fs::remove_file(directory.join(&names[0])).unwrap();
+    fs::create_dir(directory.join(&names[0])).unwrap();
+    f.write(&format!("dist/{}/inside", names[0]), "keep me");
+    check(&mut release, "unrelated entry");
+    let file_destination = f.root.join("dist-file");
+    fs::write(&file_destination, "keep me").unwrap();
+    refused(
+        release.archives("0.2.0", &file_destination),
+        "archive destination must be a directory",
+    );
+    assert_eq!(read(&file_destination), "keep me");
+}
+
+#[test]
+fn prepare_leaves_no_partial_edit_when_staging_fails() {
+    let f = Fixture::new();
+    f.init();
+    let before = f.stamped_files();
+    // The Go plugin manifest is staged last; its directory refuses new files.
+    let locked = f.root.join("sdk/go/busbar");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = fs::write(locked.join("probe"), "").is_ok();
+    let result = f.release().prepare("0.2.0");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        return; // Permissions are not enforced (root); nothing to test.
+    }
+    assert!(matches!(result, Err(Error::Failure(_))), "{result:?}");
+    assert_eq!(f.stamped_files(), before);
+    let leftovers: Vec<_> = snapshot(&f.root.join("sdk"))
+        .into_keys()
+        .filter(|path| path.to_string_lossy().contains(".sdk-tool-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
 }

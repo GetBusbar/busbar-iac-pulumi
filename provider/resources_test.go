@@ -106,11 +106,27 @@ func TestCommittedSchemaEscapesConfigYAMLPlaceholder(t *testing.T) {
 	if !found {
 		t.Fatal("Config yaml example block is unterminated")
 	}
-	if !strings.Contains(yamlBlock, "sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}") {
-		t.Fatalf("YAML example missing escaped placeholder:\n%s", yamlBlock)
+	if !strings.Contains(yamlBlock, "env: BUSBAR_ADMIN_TOKEN") {
+		t.Fatalf("YAML example missing expected token env reference:\n%s", yamlBlock)
 	}
-	if strings.Contains(yamlBlock, "sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}") {
+	if strings.Contains(yamlBlock, "${BUSBAR_") && !strings.Contains(yamlBlock, "$${BUSBAR_") {
 		t.Fatalf("YAML example still has unescaped placeholder:\n%s", yamlBlock)
+	}
+}
+
+func TestSchemaPostProcessorStripsDemotedH1(t *testing.T) {
+	const fnTok = "busbar:index/getInfo:getInfo"
+	spec := schema.PackageSpec{
+		Functions: map[string]schema.FunctionSpec{
+			fnTok: {
+				Description: "## #<span> busbar.getInfo </span>(Data Source)\n\nRead the gateway version.\n\n## Example Usage",
+			},
+		},
+	}
+	Provider().SchemaPostProcessor(&spec)
+	got := spec.Functions[fnTok].Description
+	if !strings.HasPrefix(got, "Read the gateway version.") || strings.Contains(got, "## #") {
+		t.Fatalf("unexpected function description: %q", got)
 	}
 }
 

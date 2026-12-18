@@ -21,6 +21,15 @@ pub const TARGETS: [(&str, &str); 6] = [
     ("windows", "arm64"),
 ];
 pub const ASSET_CHUNK_SIZE: usize = 1024 * 1024;
+/// node-semver's MAX_SAFE_INTEGER limit on each version component.
+pub const MAX_VERSION_COMPONENT: u64 = 9_007_199_254_740_991;
+/// Resource tokens the provider schema must advertise.
+const SCHEMA_RESOURCES: [&str; 3] = [
+    "busbar:index/config:Config",
+    "busbar:index/hook:Hook",
+    "busbar:index/virtualKey:VirtualKey",
+];
+const SCHEMA_FUNCTIONS: [&str; 1] = ["busbar:index/getInfo:getInfo"];
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS";
 pub const GO_VERSION_PATH: &str = "sdk/go/busbar/internal/pulumiVersion.go";
 pub const SDK_MANIFESTS: [(&str, usize); 3] = [
@@ -365,6 +374,60 @@ fn write(path: &Path, contents: &str) -> Result<(), Error> {
     fs::write(path, contents).map_err(|error| failure(path, error))
 }
 
+/// Write `contents` beside `path` with its permissions, ready to rename over it.
+fn stage_replacement(path: &Path, contents: &str) -> Result<PathBuf, Error> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let staged = path.with_file_name(format!(".{name}.sdk-tool-{}", std::process::id()));
+    let result = fs::write(&staged, contents)
+        .and_then(|()| fs::metadata(path))
+        .and_then(|metadata| fs::set_permissions(&staged, metadata.permissions()));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&staged);
+        return Err(failure(&staged, error));
+    }
+    Ok(staged)
+}
+
+fn replace_file(path: &Path, contents: &str) -> Result<(), Error> {
+    let staged = stage_replacement(path, contents)?;
+    fs::rename(&staged, path).map_err(|error| {
+        let _ = fs::remove_file(&staged);
+        failure(path, error)
+    })
+}
+
+/// Apply (path, original, replacement) edits by atomic renames. A failure restores
+/// files already replaced, so a failed run leaves neither partial nor truncated edits.
+fn commit_edits(edits: &[(PathBuf, String, String)]) -> Result<(), Error> {
+    let mut staged = Vec::new();
+    for (path, _, contents) in edits {
+        match stage_replacement(path, contents) {
+            Ok(file) => staged.push(file),
+            Err(error) => {
+                staged.iter().for_each(|file| drop(fs::remove_file(file)));
+                return Err(error);
+            }
+        }
+    }
+    for (index, (path, _, _)) in edits.iter().enumerate() {
+        if let Err(error) = fs::rename(&staged[index], path) {
+            staged[index..]
+                .iter()
+                .for_each(|file| drop(fs::remove_file(file)));
+            let mut message = failure(path, error).to_string();
+            for (earlier, original, _) in &edits[..index] {
+                if let Err(restore) = replace_file(earlier, original) {
+                    message.push_str(&format!("; could not restore {restore}"));
+                }
+            }
+            return Err(Error::Failure(message));
+        }
+    }
+    Ok(())
+}
+
 fn read_json(path: &Path) -> Result<Value, Error> {
     json::parse(&read(path)?).map_err(|error| failure(path, error))
 }
@@ -485,12 +548,19 @@ impl Runner for System {
 pub fn validate_version(version: &str) -> Result<(), Error> {
     // The checked-in module has no /vN suffix. A major release needs a module
     // migration first; never publish an unusable sdk/v2 tag for this module.
+    // npm (node-semver) rejects components above Number.MAX_SAFE_INTEGER.
     let number = |part: &str| {
         !part.is_empty()
             && part.bytes().all(|byte| byte.is_ascii_digit())
             && (part == "0" || !part.starts_with('0'))
-            && part.parse::<u64>().is_ok()
+            && part
+                .parse::<u64>()
+                .is_ok_and(|value| value <= MAX_VERSION_COMPONENT)
     };
+    // The Go SDK reads 0.0.0 as its unstamped sentinel and would drop the plugin version.
+    if version == "0.0.0" {
+        return refuse("0.0.0 is the Go SDK's unstamped version sentinel; release 0.0.1 or later");
+    }
     let parts: Vec<&str> = version.split('.').collect();
     if parts.len() == 3
         && (parts[0] == "0" || parts[0] == "1")
@@ -654,11 +724,50 @@ fn validate_embedded_schema(path: &Path) -> Result<(), Error> {
     let schema = json::parse(&text)
         .map_err(|error| Error::Refusal(format!("invalid embedded provider schema: {error}")))?;
     let valid_name = schema.get("name").and_then(Value::as_str) == Some("busbar");
-    let valid_resources = matches!(schema.get("resources"), Some(Value::Object(_)));
-    if !valid_name || !valid_resources {
+    let valid_provider = matches!(schema.get("provider"), Some(Value::Object(_)));
+    if !valid_name || !valid_provider {
         return refuse("invalid embedded provider schema: expected busbar Pulumi package object");
     }
+    for (section, tokens) in [
+        ("resources", &SCHEMA_RESOURCES[..]),
+        ("functions", &SCHEMA_FUNCTIONS[..]),
+    ] {
+        for token in tokens {
+            if !matches!(
+                schema.get(section).and_then(|entries| entries.get(token)),
+                Some(Value::Object(_))
+            ) {
+                return refuse(format!(
+                    "invalid embedded provider schema: {section} lacks {token}"
+                ));
+            }
+        }
+    }
     Ok(())
+}
+
+/// The first entry of `directory` that is not a regular file named in `names`.
+fn unrelated_entry(directory: &Path, names: &[String]) -> Result<Option<PathBuf>, Error> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failure(directory, error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| failure(directory, error))?;
+        let named = names
+            .iter()
+            .any(|name| entry.file_name() == OsStr::new(name));
+        if !named
+            || !entry
+                .file_type()
+                .map_err(|error| failure(&entry.path(), error))?
+                .is_file()
+        {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
 }
 
 fn release_asset_names(version: &str) -> Vec<String> {
@@ -727,7 +836,7 @@ impl ReleaseAssets {
                 state => {
                     return refuse(format!(
                         "release asset {name} has incomplete state {state:?}"
-                    ))
+                    ));
                 }
             }
         }
@@ -739,13 +848,23 @@ fn release_assets(text: &str, repo: &str, tag: &str, rest: bool) -> Result<Relea
     let invalid =
         |detail: &str| Error::Failure(format!("invalid GitHub release metadata: {detail}"));
     let release = json::parse(text).map_err(|error| invalid(&error))?;
-    let (id_key, draft_key, tag_key) = if rest {
-        ("id", "draft", "tag_name")
+    let (id_key, draft_key, prerelease_key, tag_key) = if rest {
+        ("id", "draft", "prerelease", "tag_name")
     } else {
-        ("databaseId", "isDraft", "tagName")
+        ("databaseId", "isDraft", "isPrerelease", "tagName")
     };
     if release.get(tag_key).and_then(Value::as_str) != Some(tag) {
         return Err(invalid("unexpected tag"));
+    }
+    // GitHub's prerelease flag is independent of the version; stable releases only.
+    let prerelease = release
+        .get(prerelease_key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| invalid("missing prerelease status"))?;
+    if prerelease {
+        return refuse(format!(
+            "release {tag} is marked as a prerelease; prereleases are not published"
+        ));
     }
     let id = release
         .get(id_key)
@@ -880,6 +999,24 @@ impl<R: Runner> Release<R> {
         Ok(urls)
     }
 
+    /// The origin push URL, refused unless the fetch URL names the same repository,
+    /// so the SDK tag and provider release cannot land in different repositories.
+    fn origin_destination(&mut self) -> Result<String, Error> {
+        let push = self.origin_url(true)?;
+        let fetch = self.origin_url(false)?;
+        let same = push == fetch
+            || matches!(
+                (github_repo(&push), github_repo(&fetch)),
+                (Ok(left), Ok(right)) if left.eq_ignore_ascii_case(right)
+            );
+        if !same {
+            return refuse(
+                "origin fetch and push URLs name different repositories; pass --github-repo OWNER/REPO",
+            );
+        }
+        Ok(push)
+    }
+
     /// The object id of exactly `reference` at the verified destination.
     fn remote_ref(&mut self, remote: &str, reference: &str) -> Result<Option<String>, Error> {
         // ls-remote patterns match any ref ending in the pattern at a '/' boundary
@@ -918,15 +1055,17 @@ impl<R: Runner> Release<R> {
             return refuse("Python SDK was not generated with the release version");
         }
         let go_path = self.root.join(GO_VERSION_PATH);
+        let go_original = read(&go_path)?;
         let (go_source, count) =
-            replace_sdk_version(&read(&go_path)?, &go_version_declaration(version));
+            replace_sdk_version(&go_original, &go_version_declaration(version));
         if count != 1 {
             return refuse("unrecognized generated Go SDK version declaration");
         }
-        let mut edits = vec![(go_path, go_source)];
+        let mut edits = vec![(go_path, go_original, go_source)];
         for (relative, indent) in SDK_MANIFESTS {
             let path = self.root.join(relative);
-            let mut manifest = read_json(&path)?;
+            let original = read(&path)?;
+            let mut manifest = json::parse(&original).map_err(|error| failure(&path, error))?;
             manifest
                 .set("version", Value::str(version))
                 .map_err(|error| failure(&path, error))?;
@@ -938,12 +1077,13 @@ impl<R: Runner> Release<R> {
                     .set("version", Value::str(version))
                     .map_err(|error| failure(&path, error))?;
             }
-            edits.push((path, json::to_string_indent(&manifest, indent) + "\n"));
+            edits.push((
+                path,
+                original,
+                json::to_string_indent(&manifest, indent) + "\n",
+            ));
         }
-        for (path, contents) in &edits {
-            write(path, contents)?;
-        }
-        Ok(())
+        commit_edits(&edits)
     }
 
     fn verify_archive_inputs(&mut self, version: &str) -> Result<Vec<u8>, Error> {
@@ -994,6 +1134,12 @@ impl<R: Runner> Release<R> {
         validate_version(version)?;
         let schema_before = self.verify_archive_inputs(version)?;
         let destination = absolute(destination)?;
+        if destination
+            .symlink_metadata()
+            .is_ok_and(|metadata| !metadata.is_dir())
+        {
+            return refuse("archive destination must be a directory");
+        }
         let parent = destination.parent().ok_or_else(|| {
             Error::Refusal("archive destination must have a parent directory".to_string())
         })?;
@@ -1075,30 +1221,26 @@ impl<R: Runner> Release<R> {
             ));
         }
         let archive_names = release_asset_names(version);
-        let entries = match fs::read_dir(&destination) {
-            Ok(entries) => Some(entries),
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => return Err(failure(&destination, error)),
-        };
-        if let Some(entries) = entries {
-            for entry in entries {
-                let entry = entry.map_err(|error| failure(&destination, error))?;
-                if !archive_names
-                    .iter()
-                    .any(|name| entry.file_name() == OsStr::new(name))
-                    || !entry
-                        .file_type()
-                        .map_err(|error| failure(&entry.path(), error))?
-                        .is_file()
-                {
-                    return refuse(format!(
-                        "archive destination contains an unrelated entry: {}",
-                        entry.path().display()
-                    ));
-                }
-            }
+        if let Some(entry) = unrelated_entry(&destination, &archive_names)? {
+            return refuse(format!(
+                "archive destination contains an unrelated entry: {}",
+                entry.display()
+            ));
         }
-        archive::publish_set(&bundle, &destination).map_err(|error| failure(&destination, error))
+        archive::publish_set(&bundle, &destination)
+            .map_err(|error| failure(&destination, error))?;
+        // The exchange moved the previous set into `bundle`. Keep it rather than delete
+        // an entry that appeared after the check above.
+        if let Some(entry) = unrelated_entry(&bundle, &archive_names)? {
+            let name = entry.file_name().unwrap_or_default().to_string_lossy();
+            let kept = staging.keep().join("bundle");
+            return Err(Error::Failure(format!(
+                "{name} appeared in {} during the build; the new archives are in place and the previous contents were kept at {}",
+                destination.display(),
+                kept.display()
+            )));
+        }
+        Ok(())
     }
 
     /// Push the deterministic sdk/vVERSION commit; returns its id.
@@ -1117,7 +1259,7 @@ impl<R: Runner> Release<R> {
         let source = self.require_release_head(version)?;
         let remote = match github_repository {
             Some(repo) => format!("https://github.com/{repo}.git"),
-            None => self.origin_url(true)?,
+            None => self.origin_destination()?,
         };
         // A fresh remote avoids appending to configured URLs on older Git.
         // An explicit push URL prevents Git from reapplying pushInsteadOf to
@@ -1338,11 +1480,18 @@ impl<R: Runner> Release<R> {
         let names = release_asset_names(version);
         for name in &names {
             let path = destination.join(name);
-            if !path
-                .symlink_metadata()
-                .is_ok_and(|metadata| metadata.is_file())
-            {
-                return refuse(format!("missing release asset: {name}"));
+            match path.symlink_metadata() {
+                Ok(metadata) if metadata.is_file() => {}
+                Ok(_) => {
+                    return refuse(format!(
+                        "release asset is not a regular file: {}",
+                        path.display()
+                    ));
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return refuse(format!("missing release asset: {name}"));
+                }
+                Err(error) => return Err(failure(&path, error)),
             }
         }
         let staged = stage_provider_assets(&destination, &names, stage_dir, snapshot)?;
@@ -1360,9 +1509,10 @@ impl<R: Runner> Release<R> {
             } else {
                 "pulumi-resource-busbar"
             };
-            archive::verify_tar_gz(&staged.path().join(&name), &[binary, "LICENSE"]).map_err(
-                |error| Error::Refusal(format!("invalid provider archive {name}: {error}")),
-            )?;
+            archive::verify_provider_archive(&staged.path().join(&name), binary, system, arch)
+                .map_err(|error| {
+                    Error::Refusal(format!("invalid provider archive {name}: {error}"))
+                })?;
         }
 
         let tag = format!("v{version}");
@@ -1371,7 +1521,7 @@ impl<R: Runner> Release<R> {
         let repo = if let Some(repo) = github_repository {
             repo
         } else {
-            origin = self.origin_url(false)?;
+            origin = self.origin_destination()?;
             github_repo(&origin)?
         };
         let reference = format!("refs/tags/{tag}");
@@ -1398,7 +1548,7 @@ impl<R: Runner> Release<R> {
             "--repo",
             gh_repo.as_str(),
             "--json",
-            "assets,databaseId,isDraft,tagName",
+            "assets,databaseId,isDraft,isPrerelease,tagName",
         ];
         let metadata = match self.run_quiet(&view) {
             Ok(text) => release_assets(&text, repo, &tag, false)?,
@@ -1439,6 +1589,20 @@ impl<R: Runner> Release<R> {
                 "release {tag} has unexpected assets: {}",
                 unexpected.join(", ")
             ));
+        }
+        // Uploads to a published release are public at once and never re-verified.
+        if !metadata.draft {
+            let missing: Vec<&str> = names
+                .iter()
+                .map(String::as_str)
+                .filter(|name| !metadata.assets.contains_key(*name))
+                .collect();
+            if !missing.is_empty() {
+                return refuse(format!(
+                    "published release {tag} is missing assets {}; refusing to add assets to a published release",
+                    missing.join(", ")
+                ));
+            }
         }
 
         // gh api uses explicit REST paths and --hostname in place of --repo.
@@ -1608,8 +1772,7 @@ impl<R: Runner> Release<R> {
     }
 }
 
-const USAGE: &str =
-    "usage: release {validate,prepare,archives,publish-sdk,publish-provider} VERSION [--destination DIR] [--github-repo OWNER/REPO]";
+const USAGE: &str = "usage: release {validate,prepare,archives,publish-sdk,publish-provider} VERSION [--destination DIR] [--github-repo OWNER/REPO]";
 
 /// Run the release CLI and return its process exit code.
 pub fn cli<R: Runner>(

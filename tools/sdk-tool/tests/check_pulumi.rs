@@ -129,3 +129,26 @@ fn command_line_rejects_unexpected_arguments() {
         }
     }
 }
+
+#[test]
+fn pin_ignores_lookalike_modules_and_other_directives() {
+    let temporary = temp();
+    let module = temporary.path().join("go.mod");
+    write(
+        &module,
+        "module example.test\n\nexclude github.com/pulumi/pulumi/pkg/v3 v3.0.1\nreplace (\n\tgithub.com/pulumi/pulumi/pkg/v3 v3.0.2 => ../pkg\n)\nrequire example.test/github.com/pulumi/pulumi/pkg/v3 v3.0.3\nrequire github.com/pulumi/pulumi/pkg/v3 v3.7.1\n",
+    );
+    assert_eq!(required_version(&module), Ok("v3.7.1".to_string()));
+}
+
+#[test]
+fn ambiguous_pin_is_rejected() {
+    let temporary = temp();
+    let module = temporary.path().join("go.mod");
+    write(
+        &module,
+        "module example.test\n\nrequire github.com/pulumi/pulumi/pkg/v3 v3.7.1\nrequire (\n\tgithub.com/pulumi/pulumi/pkg/v3 v3.8.0\n)\n",
+    );
+    let error = required_version(&module).unwrap_err();
+    assert!(error.contains("more than once"), "{error}");
+}

@@ -168,8 +168,6 @@ class AwaitableGetInfoResult(GetInfoResult):
 
 def get_info(opts: Optional[pulumi.InvokeOptions] = None) -> AwaitableGetInfoResult:
     """
-    ## # get_info (Data Source)
-
     Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 
     ## Example Usage
@@ -204,8 +202,6 @@ def get_info(opts: Optional[pulumi.InvokeOptions] = None) -> AwaitableGetInfoRes
         weighted_floor=pulumi.get(__ret__, 'weighted_floor'))
 def get_info_output(opts: Optional[Union[pulumi.InvokeOptions, pulumi.InvokeOutputOptions]] = None) -> pulumi.Output[GetInfoResult]:
     """
-    ## # get_info (Data Source)
-
     Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 
     ## Example Usage

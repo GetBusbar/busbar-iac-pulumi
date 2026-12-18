@@ -93,6 +93,10 @@ type VirtualKey struct {
 // NewVirtualKey registers a new resource with the given unique name, arguments, and options.
 func NewVirtualKey(ctx *pulumi.Context,
 	name string, args *VirtualKeyArgs, opts ...pulumi.ResourceOption) (*VirtualKey, error) {
+	if args != nil {
+		argsCopy := *args
+		args = &argsCopy
+	}
 	if args == nil {
 		args = &VirtualKeyArgs{}
 	}

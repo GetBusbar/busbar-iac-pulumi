@@ -79,15 +79,14 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
     ] {
         let path = directory.join("busbar").join(filename);
         let mut source = read(&path)?;
-        if name != "VirtualKey" {
-            let anchor = format!(
-                "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args == nil {{"
-            );
-            let replacement = format!(
-                "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args != nil {{\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}}\n\tif args == nil {{"
-            );
-            source = go(&source, &anchor, &replacement)?;
-        }
+        // RegisterResource reads args from a goroutine; copy them so callers may reuse theirs.
+        let anchor = format!(
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args == nil {{"
+        );
+        let replacement = format!(
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args != nil {{\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}}\n\tif args == nil {{"
+        );
+        source = go(&source, &anchor, &replacement)?;
         // Limit capacity so append never writes into caller-owned options.
         source = go(
             &source,
@@ -102,13 +101,21 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             )?;
             source = go(
                 &source,
-                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].([]*{name})[vs[1].(int)]"),
-                &format!("pulumi.All(o, i).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, index := vs[0].([]*{name}), vs[1].(int)\n\t\tif index < 0 || index >= len(resources) {{\n\t\t\treturn nil, fmt.Errorf(\"{name} index %d out of bounds for length %d\", index, len(resources))\n\t\t}}\n\t\tresource := resources[index]\n\t\tif resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} array has nil resource at index %d\", index)\n\t\t}}\n\t\treturn resource, nil"),
+                &format!(
+                    "pulumi.All(o, i).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].([]*{name})[vs[1].(int)]"
+                ),
+                &format!(
+                    "pulumi.All(o, i).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, index := vs[0].([]*{name}), vs[1].(int)\n\t\tif index < 0 || index >= len(resources) {{\n\t\t\treturn nil, fmt.Errorf(\"{name} index %d out of bounds for length %d\", index, len(resources))\n\t\t}}\n\t\tresource := resources[index]\n\t\tif resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} array has nil resource at index %d\", index)\n\t\t}}\n\t\treturn resource, nil"
+                ),
             )?;
             source = go(
                 &source,
-                &format!("pulumi.All(o, k).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].(map[string]*{name})[vs[1].(string)]"),
-                &format!("pulumi.All(o, k).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, key := vs[0].(map[string]*{name}), vs[1].(string)\n\t\tresource, ok := resources[key]\n\t\tif !ok || resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} map has no resource for key %q\", key)\n\t\t}}\n\t\treturn resource, nil"),
+                &format!(
+                    "pulumi.All(o, k).ApplyT(func(vs []interface{{}}) *{name} {{\n\t\treturn vs[0].(map[string]*{name})[vs[1].(string)]"
+                ),
+                &format!(
+                    "pulumi.All(o, k).ApplyT(func(vs []interface{{}}) (*{name}, error) {{\n\t\tresources, key := vs[0].(map[string]*{name}), vs[1].(string)\n\t\tresource, ok := resources[key]\n\t\tif !ok || resource == nil {{\n\t\t\treturn nil, fmt.Errorf(\"{name} map has no resource for key %q\", key)\n\t\t}}\n\t\treturn resource, nil"
+                ),
             )?;
             let get_secrets: &[(&str, &str, &str)] = match name {
                 "Config" => &[("Document", "document", "pulumi.StringPtrOutput")],
@@ -174,6 +181,20 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         write(&path, &source)?;
     }
     Ok(())
+}
+
+/// The generator's secret input wrapper, which drops empty strings.
+fn truthy_secret(object: &str, key: &str) -> String {
+    format!(
+        "resourceInputs[\"{key}\"] = {object}?.{key} ? pulumi.secret({object}.{key}) : undefined;"
+    )
+}
+
+/// A secret input wrapper that keeps every supplied value.
+fn defined_secret(object: &str, key: &str) -> String {
+    format!(
+        "resourceInputs[\"{key}\"] = {object}?.{key} === undefined ? undefined : pulumi.secret({object}.{key});"
+    )
 }
 
 const NODE_BUILD: &str = r#"node -e "require('fs').rmSync('bin', {recursive: true, force: true})" && tsc && node -e "require('fs').copyFileSync('package.json', 'bin/package.json')""#;
@@ -242,25 +263,53 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
     // The explicit provider must keep its environment token secret, like the Go
     // and Python constructors do.
     let provider_path = directory.join("provider.ts");
-    let provider = node(
+    let mut provider = node(
         &read(&provider_path)?,
         "resourceInputs[\"token\"] = (args?.token ? pulumi.secret(args.token) : undefined) ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");",
         "const token = args?.token ?? utilities.getEnv(\"BUSBAR_ADMIN_TOKEN\");\n            resourceInputs[\"token\"] = token !== undefined ? pulumi.secret(token) : undefined;",
     )?;
+    provider = node(
+        &provider,
+        &truthy_secret("args", "clientKeyPem"),
+        &defined_secret("args", "clientKeyPem"),
+    )?;
 
     let mut resource_files = Vec::new();
-    for (filename, keys) in [
-        ("config_.ts", &["document"][..]),
-        ("hook.ts", &["settings"][..]),
-        ("virtualKey.ts", &["issuedSecret", "token"][..]),
+    for (filename, class, args, state) in [
+        ("config_.ts", "Config", &["document"][..], &["document"][..]),
+        ("hook.ts", "Hook", &["settings"][..], &["settings"][..]),
+        (
+            "virtualKey.ts",
+            "VirtualKey",
+            &[][..],
+            &["issuedSecret", "token"][..],
+        ),
     ] {
         let resource_path = directory.join(filename);
         let mut resource = read(&resource_path)?;
-        for key in keys {
+        // An empty id is falsy, so the runtime would register a new resource instead of reading.
+        resource = node(
+            &resource,
+            &format!(
+                "): {class} {{\n        return new {class}(name, <any>state, {{ ...opts, id: id }});"
+            ),
+            &format!(
+                "): {class} {{\n        if (!id) {{\n            throw new Error(\"{class}.get requires a non-empty id\");\n        }}\n        return new {class}(name, <any>state, {{ ...opts, id: id }});"
+            ),
+        )?;
+        for key in state {
             resource = node(
                 &resource,
                 &format!("resourceInputs[\"{key}\"] = state?.{key};"),
-                &format!("resourceInputs[\"{key}\"] = state?.{key} ? pulumi.secret(state.{key}) : undefined;"),
+                &defined_secret("state", key),
+            )?;
+        }
+        // Keep explicitly supplied empty strings, as the Go and Python SDKs do.
+        for key in args {
+            resource = node(
+                &resource,
+                &truthy_secret("args", key),
+                &defined_secret("args", key),
             )?;
         }
         resource_files.push((resource_path, resource));

@@ -164,12 +164,27 @@ fn ci_runs_only_when_expected() {
         })
         .expect("missing release tag guard");
     assert!(rules.contains(&format!("{pattern}/'\n      when: never")));
+    // 0.0.0 is the Go SDK's unstamped sentinel; release validation refuses it too.
+    assert!(rules.contains("- if: '$CI_COMMIT_TAG == \"v0.0.0\"'"));
+    assert!(rules.contains(
+        "\"v0.0.0\"' # the Go SDK's unstamped version sentinel is not releasable\n      when: never"
+    ));
+    // Components stop at npm's Number.MAX_SAFE_INTEGER, as validate_version does.
     for (tag, accepted) in [
-        ("v0.0.0", true),
+        ("v0.0.1", true),
         ("v1.0.10", true),
-        ("v1.9999999999999999999.1", true),
-        ("v1.18446744073709551615.0", true),
-        ("v0.0.18446744073709551615", true),
+        ("v1.999999999999999.1", true),
+        ("v1.8999999999999999.0", true),
+        ("v1.9006999999999999.0", true),
+        ("v1.9007199254740991.0", true),
+        ("v0.0.9007199254740991", true),
+        ("v1.9007199254740992.0", false),
+        ("v1.0.9007199254740992", false),
+        ("v1.9007199254741000.0", false),
+        ("v1.9999999999999999.1", false),
+        ("v1.9999999999999999999.1", false),
+        ("v1.18446744073709551615.0", false),
+        ("v0.0.18446744073709551615", false),
         ("v1.18446744073709551616.0", false),
         ("v1.0.18446744073709551616", false),
         ("v1.99999999999999999999.1", false),
@@ -197,5 +212,21 @@ fn ci_runs_only_when_expected() {
       when: never"#
         ),
         "no never-guard for pushes to branches other than dev, qa, main and train/*"
+    );
+}
+
+#[test]
+fn ci_checks_generation_drift_with_the_pinned_pulumi_cli() {
+    let pin = sdk_tool::check_pulumi::required_version(&root().join("provider/go.mod")).unwrap();
+    let setup = go_setup();
+    assert!(
+        setup.contains(&format!("pulumi_version={pin}\n")),
+        "CI Pulumi CLI is not {pin}"
+    );
+    assert!(setup.contains("echo \"$pulumi_sha256  $pulumi_tgz\" | shasum -a 256 -c -"));
+    let run = read(&root().join("ci/run.sh"));
+    assert!(
+        run.trim_end().ends_with("make drift"),
+        "ci/run.sh must end with make drift"
     );
 }
