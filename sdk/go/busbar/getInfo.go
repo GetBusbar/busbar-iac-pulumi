@@ -11,8 +11,6 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-// Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
-//
 // ## Example Usage
 //
 // ```go
