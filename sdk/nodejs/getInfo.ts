@@ -5,6 +5,8 @@ import * as pulumi from "@pulumi/pulumi";
 import * as utilities from "./utilities";
 
 /**
+ * Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
+ *
  * ## Example Usage
  *
  * ```typescript
@@ -44,6 +46,8 @@ export interface GetInfoResult {
     readonly weightedFloor: boolean;
 }
 /**
+ * Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
+ *
  * ## Example Usage
  *
  * ```typescript

@@ -1,3 +1,5 @@
+# busbar_info (Data Source)
+
 Read the gateway version, compiled plugin proof, config generation, runtime identity, and crypto-validation status through the admin API.
 
 ## Example Usage

@@ -152,8 +152,12 @@ func Provider() tfbridge.ProviderInfo {
 				spec.Resources[token] = config
 			}
 			for tok, res := range spec.Resources {
-				res.Description = restoreLiteralSnakeIdentifiers(res.Description)
+				res.Description = stripDemotedH1(restoreLiteralSnakeIdentifiers(res.Description))
 				spec.Resources[tok] = res
+			}
+			for tok, fn := range spec.Functions {
+				fn.Description = stripDemotedH1(fn.Description)
+				spec.Functions[tok] = fn
 			}
 		},
 		JavaScript: &tfbridge.JavaScriptInfo{
@@ -215,6 +219,18 @@ func restoreLiteralSnakeIdentifiers(description string) string {
 	for ident := range literalSnakeIdentifiers {
 		escaped := strings.ReplaceAll(ident, "_", `\_`)
 		description = strings.ReplaceAll(description, escaped, "`"+ident+"`")
+	}
+	return description
+}
+
+// stripDemotedH1 removes the malformed "## # <span ...>...</span> (...)" line
+// that pulumi-terraform-bridge emits from a leading Markdown H1 heading.
+func stripDemotedH1(description string) string {
+	if !strings.HasPrefix(description, "## #") {
+		return description
+	}
+	if _, rest, ok := strings.Cut(description, "\n\n"); ok {
+		return rest
 	}
 	return description
 }
