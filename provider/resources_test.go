@@ -114,6 +114,22 @@ func TestCommittedSchemaEscapesConfigYAMLPlaceholder(t *testing.T) {
 	}
 }
 
+func TestSchemaPostProcessorStripsDemotedH1(t *testing.T) {
+	const fnTok = "busbar:index/getInfo:getInfo"
+	spec := schema.PackageSpec{
+		Functions: map[string]schema.FunctionSpec{
+			fnTok: {
+				Description: "## #<span> busbar.getInfo </span>(Data Source)\n\nRead the gateway version.\n\n## Example Usage",
+			},
+		},
+	}
+	Provider().SchemaPostProcessor(&spec)
+	got := spec.Functions[fnTok].Description
+	if !strings.HasPrefix(got, "Read the gateway version.") || strings.Contains(got, "## #") {
+		t.Fatalf("unexpected function description: %q", got)
+	}
+}
+
 func TestHookIdentityUsesName(t *testing.T) {
 	compute := Provider().Resources["busbar_hook"].ComputeID
 	if compute == nil {

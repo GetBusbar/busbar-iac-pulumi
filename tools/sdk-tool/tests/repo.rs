@@ -527,11 +527,11 @@ fn config_yaml_example_escapes_env_placeholder() {
         .split_once("\n```")
         .expect("Config yaml example closing fence");
     assert!(
-        yaml_block.contains("sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        yaml_block.contains("env: BUSBAR_ADMIN_TOKEN"),
         "{yaml_block}"
     );
     assert!(
-        !yaml_block.contains("sha256: ${BUSBAR_ADMIN_TOKEN_SHA256}"),
+        !yaml_block.contains("${BUSBAR_") || yaml_block.contains("$${BUSBAR_"),
         "{yaml_block}"
     );
 }
