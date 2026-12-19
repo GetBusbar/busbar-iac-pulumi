@@ -382,6 +382,8 @@ fn macho_machine(head: &[u8], size: u64) -> Option<u32> {
 }
 
 fn pe_machine(head: &[u8], size: u64) -> Option<u32> {
+    // Both supported Windows targets use 4 KiB pages.
+    const PAGE_SIZE: u32 = 0x1000;
     let offset = le32(head, 0x3c)? as usize;
     let pe = head.get(offset..)?;
     let optional = le16(pe, 20)? as usize;
@@ -398,10 +400,20 @@ fn pe_machine(head: &[u8], size: u64) -> Option<u32> {
     }
     let count = usize::from(le16(pe, 6)?);
     let sections = pe.get(24 + optional..)?.get(..count * 40)?;
+    let section_alignment = le32(pe, 24 + 32)?;
+    let file_alignment = le32(pe, 24 + 36)?;
+    let image = le32(pe, 24 + 56)?;
     let headers = le32(pe, 24 + 60)?;
-    if (headers as usize) < offset + 24 + optional + sections.len()
+    if !file_alignment.is_power_of_two()
+        || !(0x200..=0x10000).contains(&file_alignment)
+        || !section_alignment.is_power_of_two()
+        || section_alignment < file_alignment
+        || (section_alignment < PAGE_SIZE && section_alignment != file_alignment)
+        || image % section_alignment != 0
+        || headers % file_alignment != 0
+        || (headers as usize) < offset + 24 + optional + sections.len()
         || u64::from(headers) > size
-        || !(headers..le32(pe, 24 + 56)?).contains(&entry)
+        || !(headers..image).contains(&entry)
     {
         return None;
     }
@@ -410,7 +422,13 @@ fn pe_machine(head: &[u8], size: u64) -> Option<u32> {
         let address = le32(section, 12)?;
         let raw = le32(section, 16)?;
         let file = le32(section, 20)?;
-        if u64::from(file) + u64::from(raw) > size {
+        // With sub-page alignment, file-backed data must map at its file offset.
+        if address % section_alignment != 0
+            || file % file_alignment != 0
+            || raw % file_alignment != 0
+            || (section_alignment < PAGE_SIZE && raw != 0 && file != address)
+            || u64::from(file) + u64::from(raw) > size
+        {
             return None;
         }
         let len = raw.min(le32(section, 8)?);

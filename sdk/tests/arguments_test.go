@@ -324,9 +324,49 @@ func TestVirtualKeyConstructorSnapshotsReusedArguments(t *testing.T) {
 }
 
 func TestConstructorsSnapshotReusedCollections(t *testing.T) {
-	pools := pulumi.StringArray{pulumi.String("smart")}
-	labels := pulumi.StringMap{"team": pulumi.String("platform")}
-	phase := pulumi.StringArray{pulumi.String("request")}
+	for _, form := range []string{"value", "pointer"} {
+		t.Run(form, func(t *testing.T) {
+			pools := pulumi.StringArray{pulumi.String("smart")}
+			labels := pulumi.StringMap{"team": pulumi.String("platform")}
+			phase := pulumi.StringArray{pulumi.String("request")}
+			keyArgs := &busbar.VirtualKeyArgs{AllowedPools: pools, Labels: labels}
+			hookArgs := newHookArguments()
+			hookArgs.Phase = phase
+			if form == "pointer" {
+				keyArgs.AllowedPools, keyArgs.Labels, hookArgs.Phase = &pools, &labels, &phase
+			}
+			key, hook := registeredCollections(t, keyArgs, hookArgs)
+			if form == "pointer" && (keyArgs.AllowedPools != &pools || keyArgs.Labels != &labels || hookArgs.Phase != &phase) {
+				t.Fatal("constructors replaced caller-owned collection pointers")
+			}
+			pools[0] = pulumi.String("*")
+			labels["team"] = pulumi.String("other")
+			phase[0] = pulumi.String("response")
+			if !reflect.DeepEqual(key.AllowedPools, pulumi.StringArray{pulumi.String("smart")}) {
+				t.Errorf("registered allowed pools changed to %v", key.AllowedPools)
+			}
+			if !reflect.DeepEqual(key.Labels, pulumi.StringMap{"team": pulumi.String("platform")}) {
+				t.Errorf("registered labels changed to %v", key.Labels)
+			}
+			if !reflect.DeepEqual(hook.Phase, pulumi.StringArray{pulumi.String("request")}) {
+				t.Errorf("registered phase changed to %v", hook.Phase)
+			}
+		})
+	}
+}
+
+func TestConstructorsOmitNilCollectionPointers(t *testing.T) {
+	keyArgs := &busbar.VirtualKeyArgs{AllowedPools: (*pulumi.StringArray)(nil), Labels: (*pulumi.StringMap)(nil)}
+	hookArgs := newHookArguments()
+	hookArgs.Phase = (*pulumi.StringArray)(nil)
+	key, hook := registeredCollections(t, keyArgs, hookArgs)
+	if key.AllowedPools != nil || key.Labels != nil || hook.Phase != nil {
+		t.Error("typed nil collections should be omitted")
+	}
+}
+
+func registeredCollections(t *testing.T, keyArgs *busbar.VirtualKeyArgs, hookArgs *busbar.HookArgs) (*busbar.VirtualKeyArgs, *busbar.HookArgs) {
+	t.Helper()
 	var key *busbar.VirtualKeyArgs
 	var hook *busbar.HookArgs
 	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
@@ -342,12 +382,9 @@ func TestConstructorsSnapshotReusedCollections(t *testing.T) {
 				return nil
 			},
 		})
-		keyArgs := &busbar.VirtualKeyArgs{AllowedPools: pools, Labels: labels}
 		if _, err := busbar.NewVirtualKey(ctx, "key", keyArgs, observe); err != nil {
 			return err
 		}
-		hookArgs := newHookArguments()
-		hookArgs.Phase = phase
 		_, err := busbar.NewHook(ctx, "hook", hookArgs, observe)
 		return err
 	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
@@ -357,18 +394,7 @@ func TestConstructorsSnapshotReusedCollections(t *testing.T) {
 	if key == nil || hook == nil {
 		t.Fatal("missing constructor registration inputs")
 	}
-	pools[0] = pulumi.String("*")
-	labels["team"] = pulumi.String("other")
-	phase[0] = pulumi.String("response")
-	if !reflect.DeepEqual(key.AllowedPools, pulumi.StringArray{pulumi.String("smart")}) {
-		t.Errorf("registered allowed pools changed to %v", key.AllowedPools)
-	}
-	if !reflect.DeepEqual(key.Labels, pulumi.StringMap{"team": pulumi.String("platform")}) {
-		t.Errorf("registered labels changed to %v", key.Labels)
-	}
-	if !reflect.DeepEqual(hook.Phase, pulumi.StringArray{pulumi.String("request")}) {
-		t.Errorf("registered phase changed to %v", hook.Phase)
-	}
+	return key, hook
 }
 
 type readSecretMocks struct{ argumentMocks }

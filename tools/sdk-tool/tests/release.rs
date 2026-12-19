@@ -252,7 +252,12 @@ fn executable(system: &str, arch: &str, payload: &[u8]) -> Vec<u8> {
             macho
         }
         "windows" => {
-            let mut pe = vec![0u8; 0x200];
+            let section_alignment = 0x1000u32;
+            let file_alignment = 0x200u32;
+            let virtual_size = payload.len() as u32;
+            let raw_size = virtual_size.next_multiple_of(file_alignment);
+            let image_size = section_alignment + virtual_size.next_multiple_of(section_alignment);
+            let mut pe = vec![0u8; (file_alignment + raw_size) as usize];
             pe[..2].copy_from_slice(b"MZ");
             pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
             pe[0x80..0x84].copy_from_slice(b"PE\0\0");
@@ -262,17 +267,19 @@ fn executable(system: &str, arch: &str, payload: &[u8]) -> Vec<u8> {
             pe[0x94] = 240;
             pe[0x96] = 2; // IMAGE_FILE_EXECUTABLE_IMAGE
             pe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
-            pe[0xa8..0xac].copy_from_slice(&0x1000u32.to_le_bytes());
-            pe[0xd0..0xd4].copy_from_slice(&0x2000u32.to_le_bytes()); // SizeOfImage
-            pe[0xd4..0xd8].copy_from_slice(&0x200u32.to_le_bytes()); // SizeOfHeaders
+            pe[0xa8..0xac].copy_from_slice(&section_alignment.to_le_bytes()); // Entry RVA
+            pe[0xb8..0xbc].copy_from_slice(&section_alignment.to_le_bytes());
+            pe[0xbc..0xc0].copy_from_slice(&file_alignment.to_le_bytes());
+            pe[0xd0..0xd4].copy_from_slice(&image_size.to_le_bytes()); // SizeOfImage
+            pe[0xd4..0xd8].copy_from_slice(&file_alignment.to_le_bytes()); // SizeOfHeaders
             pe[0x188..0x18d].copy_from_slice(b".text");
-            let size = (payload.len() as u32).to_le_bytes();
-            pe[0x190..0x194].copy_from_slice(&size);
-            pe[0x194..0x198].copy_from_slice(&0x1000u32.to_le_bytes());
-            pe[0x198..0x19c].copy_from_slice(&size);
-            pe[0x19c..0x1a0].copy_from_slice(&0x200u32.to_le_bytes());
+            pe[0x190..0x194].copy_from_slice(&virtual_size.to_le_bytes());
+            pe[0x194..0x198].copy_from_slice(&section_alignment.to_le_bytes());
+            pe[0x198..0x19c].copy_from_slice(&raw_size.to_le_bytes());
+            pe[0x19c..0x1a0].copy_from_slice(&file_alignment.to_le_bytes());
             pe[0x1af] = 0x60; // Read and execute
-            pe
+            pe[file_alignment as usize..][..payload.len()].copy_from_slice(payload);
+            return pe;
         }
         other => panic!("unexpected system {other}"),
     };
@@ -2598,6 +2605,42 @@ fn provider_executables_require_file_backed_entry_points() {
             assert!(check(&invalid).is_err(), "{system} field {field:#x}");
         }
     }
+}
+
+#[test]
+fn windows_executables_require_aligned_headers_and_sections() {
+    let check = |bytes: &[u8]| check_executable(bytes, "windows", "amd64");
+    let mut binary = executable("windows", "amd64", b"xy");
+    // Leave room to shift the raw data pointer without failing the file bounds check.
+    binary.push(0);
+    check(&binary).unwrap();
+    for (field, value) in [
+        (0xb8, 0u32),    // SectionAlignment
+        (0xbc, 0),       // FileAlignment
+        (0xb8, 0x1800),  // Non-power-of-two section alignment
+        (0xbc, 0x300),   // Non-power-of-two file alignment
+        (0xbc, 0x100),   // Below the file alignment minimum
+        (0xbc, 0x20000), // Above the file alignment maximum
+        (0xb8, 0x100),   // SectionAlignment < FileAlignment
+        (0xb8, 0x800),   // Sub-page alignments must match
+        (0xb8, 0x200),   // Sub-page raw offset must match the RVA
+        (0xd0, 0x1fff),  // SizeOfImage
+        (0xd4, 0x1ff),   // SizeOfHeaders
+        (0x194, 0xfff),  // VirtualAddress (entry still inside the section)
+        (0x198, 0x1ff),  // SizeOfRawData
+        (0x19c, 0x201),  // PointerToRawData
+    ] {
+        let mut invalid = binary.clone();
+        invalid[field..field + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(check(&invalid).is_err(), "field {field:#x} = {value:#x}");
+    }
+
+    // A sub-page image is valid when the section maps directly from its file offset.
+    for field in [0xa8, 0xb8, 0x194] {
+        binary[field..field + 4].copy_from_slice(&0x200u32.to_le_bytes());
+    }
+    binary[0xd0..0xd4].copy_from_slice(&0x400u32.to_le_bytes());
+    check(&binary).unwrap();
 }
 
 #[test]

@@ -80,7 +80,7 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         let path = directory.join("busbar").join(filename);
         let mut source = read(&path)?;
         // RegisterResource reads args from a goroutine; copy them so callers may reuse theirs.
-        // Clone concrete containers only, leaving deferred inputs and their elements intact.
+        // Both values and pointers implement Pulumi inputs. Leave deferred inputs intact.
         let collections: &[(&str, &str, &str)] = match name {
             "Hook" => &[("Phase", "StringArray", "slices")],
             "VirtualKey" => &[
@@ -92,8 +92,15 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         let mut clones = String::new();
         for (field, kind, package) in collections {
             clones.push_str(&format!(
-                "\t\tif values, ok := args.{field}.(pulumi.{kind}); ok {{\n\
+                "\t\tswitch values := args.{field}.(type) {{\n\
+                 \t\tcase pulumi.{kind}:\n\
                  \t\t\targsCopy.{field} = {package}.Clone(values)\n\
+                 \t\tcase *pulumi.{kind}:\n\
+                 \t\t\tif values == nil {{\n\
+                 \t\t\t\targsCopy.{field} = nil\n\
+                 \t\t\t}} else {{\n\
+                 \t\t\t\targsCopy.{field} = {package}.Clone(*values)\n\
+                 \t\t\t}}\n\
                  \t\t}}\n"
             ));
         }

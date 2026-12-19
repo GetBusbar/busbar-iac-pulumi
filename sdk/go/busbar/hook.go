@@ -112,8 +112,15 @@ func NewHook(ctx *pulumi.Context,
 	name string, args *HookArgs, opts ...pulumi.ResourceOption) (*Hook, error) {
 	if args != nil {
 		argsCopy := *args
-		if values, ok := args.Phase.(pulumi.StringArray); ok {
+		switch values := args.Phase.(type) {
+		case pulumi.StringArray:
 			argsCopy.Phase = slices.Clone(values)
+		case *pulumi.StringArray:
+			if values == nil {
+				argsCopy.Phase = nil
+			} else {
+				argsCopy.Phase = slices.Clone(*values)
+			}
 		}
 		args = &argsCopy
 	}
