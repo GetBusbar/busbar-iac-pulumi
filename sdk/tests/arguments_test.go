@@ -323,6 +323,54 @@ func TestVirtualKeyConstructorSnapshotsReusedArguments(t *testing.T) {
 	}
 }
 
+func TestConstructorsSnapshotReusedCollections(t *testing.T) {
+	pools := pulumi.StringArray{pulumi.String("smart")}
+	labels := pulumi.StringMap{"team": pulumi.String("platform")}
+	phase := pulumi.StringArray{pulumi.String("request")}
+	var key *busbar.VirtualKeyArgs
+	var hook *busbar.HookArgs
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		// Retain the registration inputs so mutation never races Pulumi's readers.
+		observe := pulumi.Transformations([]pulumi.ResourceTransformation{
+			func(args *pulumi.ResourceTransformationArgs) *pulumi.ResourceTransformationResult {
+				switch props := args.Props.(type) {
+				case *busbar.VirtualKeyArgs:
+					key = props
+				case *busbar.HookArgs:
+					hook = props
+				}
+				return nil
+			},
+		})
+		keyArgs := &busbar.VirtualKeyArgs{AllowedPools: pools, Labels: labels}
+		if _, err := busbar.NewVirtualKey(ctx, "key", keyArgs, observe); err != nil {
+			return err
+		}
+		hookArgs := newHookArguments()
+		hookArgs.Phase = phase
+		_, err := busbar.NewHook(ctx, "hook", hookArgs, observe)
+		return err
+	}, pulumi.WithMocks("project", "stack", argumentMocks{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key == nil || hook == nil {
+		t.Fatal("missing constructor registration inputs")
+	}
+	pools[0] = pulumi.String("*")
+	labels["team"] = pulumi.String("other")
+	phase[0] = pulumi.String("response")
+	if !reflect.DeepEqual(key.AllowedPools, pulumi.StringArray{pulumi.String("smart")}) {
+		t.Errorf("registered allowed pools changed to %v", key.AllowedPools)
+	}
+	if !reflect.DeepEqual(key.Labels, pulumi.StringMap{"team": pulumi.String("platform")}) {
+		t.Errorf("registered labels changed to %v", key.Labels)
+	}
+	if !reflect.DeepEqual(hook.Phase, pulumi.StringArray{pulumi.String("request")}) {
+		t.Errorf("registered phase changed to %v", hook.Phase)
+	}
+}
+
 type readSecretMocks struct{ argumentMocks }
 
 func (readSecretMocks) NewResource(args pulumi.MockResourceArgs) (string, resource.PropertyMap, error) {

@@ -80,11 +80,31 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         let path = directory.join("busbar").join(filename);
         let mut source = read(&path)?;
         // RegisterResource reads args from a goroutine; copy them so callers may reuse theirs.
+        // Clone concrete containers only, leaving deferred inputs and their elements intact.
+        let collections: &[(&str, &str, &str)] = match name {
+            "Hook" => &[("Phase", "StringArray", "slices")],
+            "VirtualKey" => &[
+                ("AllowedPools", "StringArray", "slices"),
+                ("Labels", "StringMap", "maps"),
+            ],
+            _ => &[],
+        };
+        let mut clones = String::new();
+        for (field, kind, package) in collections {
+            clones.push_str(&format!(
+                "\t\tif values, ok := args.{field}.(pulumi.{kind}); ok {{\n\
+                 \t\t\targsCopy.{field} = {package}.Clone(values)\n\
+                 \t\t}}\n"
+            ));
+        }
         let anchor = format!(
-            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args == nil {{"
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\
+             \tif args == nil {{"
         );
         let replacement = format!(
-            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args != nil {{\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}}\n\tif args == nil {{"
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\
+             \tif args != nil {{\n\t\targsCopy := *args\n{clones}\t\targs = &argsCopy\n\t}}\n\
+             \tif args == nil {{"
         );
         source = go(&source, &anchor, &replacement)?;
         // Limit capacity so append never writes into caller-owned options.
@@ -94,11 +114,12 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             "opts = append(opts[:len(opts):len(opts)], secrets)",
         )?;
         if name != "Provider" {
-            source = go(
-                &source,
-                "\t\"context\"\n\t\"reflect\"",
-                "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"",
-            )?;
+            let imports = match name {
+                "Hook" => "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"slices\"",
+                "VirtualKey" => "\t\"context\"\n\t\"fmt\"\n\t\"maps\"\n\t\"reflect\"\n\t\"slices\"",
+                _ => "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"",
+            };
+            source = go(&source, "\t\"context\"\n\t\"reflect\"", imports)?;
             source = go(
                 &source,
                 &format!(

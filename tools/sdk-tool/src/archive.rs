@@ -171,6 +171,7 @@ const HEAD: usize = 4096;
 struct Entry {
     name: String,
     head: Vec<u8>,
+    size: u64,
 }
 
 fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<Vec<Entry>, String> {
@@ -245,6 +246,7 @@ fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<Vec<E
         entries.push(Entry {
             name: name.to_string(),
             head,
+            size,
         });
     }
     if !ended {
@@ -276,41 +278,162 @@ pub fn verify_provider_archive(
     arch: &str,
 ) -> Result<(), String> {
     let entries = inspect_tar_gz(path, &[binary, "LICENSE"])?;
-    let head = entries
+    let entry = entries
         .iter()
         .find(|entry| entry.name == binary)
-        .map_or(&[][..], |entry| entry.head.as_slice());
-    check_executable(head, system, arch).map_err(|error| format!("{binary}: {error}"))
+        .ok_or_else(|| format!("missing provider binary {binary}"))?;
+    check_header(&entry.head, entry.size, system, arch)
+        .map_err(|error| format!("{binary}: {error}"))
 }
 
-/// Check that `head` starts a 64-bit little-endian executable for `system`/`arch`.
-pub fn check_executable(head: &[u8], system: &str, arch: &str) -> Result<(), String> {
-    let u16_at = |offset: usize| {
-        let bytes = head.get(offset..offset.checked_add(2)?)?;
-        Some(u32::from(u16::from_le_bytes([bytes[0], bytes[1]])))
-    };
-    let u32_at = |offset: usize| {
-        let bytes = head.get(offset..offset.checked_add(4)?)?;
-        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    };
+fn le16(bytes: &[u8], offset: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(*bytes.get(offset..)?.first_chunk()?))
+}
+
+fn le32(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(*bytes.get(offset..)?.first_chunk()?))
+}
+
+fn le64(bytes: &[u8], offset: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(*bytes.get(offset..)?.first_chunk()?))
+}
+
+fn elf_machine(head: &[u8], size: u64) -> Option<u32> {
+    let entry = le64(head, 24)?;
+    let offset = usize::try_from(le64(head, 32)?).ok()?;
+    if !head.starts_with(b"\x7fELF\x02\x01\x01")
+        || !matches!(le16(head, 16)?, 2 | 3) // ET_EXEC or position-independent ET_DYN
+        || le32(head, 20)? != 1
+        || entry == 0
+        || offset < 64
+        || le16(head, 52)? != 64
+        || le16(head, 54)? != 56
+    {
+        return None;
+    }
+    let count = usize::from(le16(head, 56)?);
+    let table = head.get(offset..)?.get(..count * 56)?;
+    let mut executable = false;
+    for segment in table.chunks_exact(56) {
+        if le32(segment, 0)? != 1 {
+            continue; // Only PT_LOAD maps bytes into the process.
+        }
+        let file = le64(segment, 8)?;
+        let address = le64(segment, 16)?;
+        let len = le64(segment, 32)?;
+        if file.checked_add(len)? > size || len > le64(segment, 40)? {
+            return None;
+        }
+        if le32(segment, 4)? & 1 != 0
+            && (address..address.checked_add(len)?).contains(&entry)
+            && file + (entry - address) >= (offset + table.len()) as u64
+        {
+            executable = true;
+        }
+    }
+    executable.then_some(u32::from(le16(head, 18)?))
+}
+
+fn macho_machine(head: &[u8], size: u64) -> Option<u32> {
+    if le32(head, 0)? != 0xfeed_facf || le32(head, 12)? != 2 {
+        return None; // MH_MAGIC_64, MH_EXECUTE
+    }
+    let cpu = le32(head, 4)?;
+    let len = le32(head, 20)? as usize;
+    let mut commands = head.get(32..)?.get(..len)?;
+    let mut text = None;
+    let mut entry_offset = None;
+    let mut entry_address = None;
+    for _ in 0..le32(head, 16)? {
+        let n = le32(commands, 4)? as usize;
+        if n < 8 || n % 8 != 0 {
+            return None;
+        }
+        let command = commands.get(..n)?;
+        commands = &commands[n..];
+        match le32(command, 0)? {
+            0x19 => {
+                // LC_SEGMENT_64 followed by its section records.
+                let offset = le64(command, 40)?;
+                let bytes = le64(command, 48)?;
+                if 72 + u64::from(le32(command, 64)?) * 80 != n as u64
+                    || offset.checked_add(bytes)? > size
+                {
+                    return None;
+                }
+                if offset == 0 && le32(command, 60)? & 4 != 0 {
+                    text = Some((le64(command, 24)?, bytes.min(le64(command, 32)?)));
+                }
+            }
+            0x8000_0028 if n == 24 => entry_offset = Some(le64(command, 8)?), // LC_MAIN
+            5 if cpu == 0x0100_0007 && n == 184 => {
+                // Go's amd64 LC_UNIXTHREAD stores the initial RIP as a virtual address.
+                if le32(command, 8)? != 4 || le32(command, 12)? != 42 {
+                    return None;
+                }
+                entry_address = Some(le64(command, 144)?);
+            }
+            _ => {}
+        }
+    }
+    let (base, bytes) = text?;
+    let offset = entry_offset.or_else(|| entry_address?.checked_sub(base))?;
+    (commands.is_empty() && (32 + len as u64..bytes).contains(&offset)).then_some(cpu)
+}
+
+fn pe_machine(head: &[u8], size: u64) -> Option<u32> {
+    let offset = le32(head, 0x3c)? as usize;
+    let pe = head.get(offset..)?;
+    let optional = le16(pe, 20)? as usize;
+    let entry = le32(pe, 24 + 16)?;
+    if !head.starts_with(b"MZ")
+        || offset < 64
+        || !pe.starts_with(b"PE\0\0")
+        || le16(pe, 22)? & 0x2002 != 2 // Executable image, excluding DLLs
+        || optional < 112
+        || le16(pe, 24)? != 0x20b // PE32+
+        || entry == 0
+    {
+        return None;
+    }
+    let count = usize::from(le16(pe, 6)?);
+    let sections = pe.get(24 + optional..)?.get(..count * 40)?;
+    let headers = le32(pe, 24 + 60)?;
+    if (headers as usize) < offset + 24 + optional + sections.len()
+        || u64::from(headers) > size
+        || !(headers..le32(pe, 24 + 56)?).contains(&entry)
+    {
+        return None;
+    }
+    let mut executable = false;
+    for section in sections.chunks_exact(40) {
+        let address = le32(section, 12)?;
+        let raw = le32(section, 16)?;
+        let file = le32(section, 20)?;
+        if u64::from(file) + u64::from(raw) > size {
+            return None;
+        }
+        let len = raw.min(le32(section, 8)?);
+        if le32(section, 36)? & 0x2000_0000 != 0
+            && (address..address.checked_add(len)?).contains(&entry)
+            && file >= headers
+        {
+            executable = true;
+        }
+    }
+    executable.then_some(u32::from(le16(pe, 4)?))
+}
+
+/// Check a 64-bit little-endian executable for `system`/`arch`.
+pub fn check_executable(bytes: &[u8], system: &str, arch: &str) -> Result<(), String> {
+    check_header(bytes, bytes.len() as u64, system, arch)
+}
+
+fn check_header(head: &[u8], size: u64, system: &str, arch: &str) -> Result<(), String> {
     let (format, machine) = match system {
-        "linux" => {
-            let elf = head.starts_with(b"\x7fELF") && head.get(4..6) == Some(&[2, 1][..]);
-            ("ELF", if elf { u16_at(18) } else { None })
-        }
-        "darwin" => {
-            let macho = head.starts_with(&[0xcf, 0xfa, 0xed, 0xfe]);
-            ("Mach-O", if macho { u32_at(4) } else { None })
-        }
-        "windows" => {
-            let pe = u32_at(0x3c)
-                .filter(|_| head.starts_with(b"MZ"))
-                .map(|offset| offset as usize)
-                .filter(|&offset| {
-                    head.get(offset..offset.saturating_add(4)) == Some(&b"PE\0\0"[..])
-                });
-            ("PE", pe.and_then(|offset| u16_at(offset + 4)))
-        }
+        "linux" => ("ELF", elf_machine(head, size)),
+        "darwin" => ("Mach-O", macho_machine(head, size)),
+        "windows" => ("PE", pe_machine(head, size)),
         other => return Err(format!("unsupported target system {other}")),
     };
     let expected = match (system, arch) {

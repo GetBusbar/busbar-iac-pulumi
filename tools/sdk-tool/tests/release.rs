@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use sdk_tool::archive::{write_tar_gz, Member};
+use sdk_tool::archive::{check_executable, write_tar_gz, Member};
 use sdk_tool::json::{self, Value};
 use sdk_tool::release::{
     archive_name, checksum_line, cli, validate_version, Cmd, Error, Release, Runner, System,
@@ -196,14 +196,28 @@ impl Fixture {
 fn executable(system: &str, arch: &str, payload: &[u8]) -> Vec<u8> {
     let mut bytes = match system {
         "linux" => {
-            let mut elf = vec![0u8; 64];
-            elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            let mut elf = vec![0u8; 64 + 56];
+            elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+            elf[16] = 2; // ET_EXEC
             let machine: u16 = if arch == "amd64" { 0x3e } else { 0xb7 };
             elf[18..20].copy_from_slice(&machine.to_le_bytes());
+            elf[20] = 1;
+            elf[24..32].copy_from_slice(&0x400078u64.to_le_bytes());
+            elf[32] = 64; // Program header offset
+            elf[52] = 64;
+            elf[54] = 56;
+            elf[56] = 1;
+            elf[64] = 1; // PT_LOAD
+            elf[68] = 5; // PF_R | PF_X
+            elf[80..88].copy_from_slice(&0x400000u64.to_le_bytes());
+            let size = (elf.len() + payload.len()) as u64;
+            elf[96..104].copy_from_slice(&size.to_le_bytes());
+            elf[104..112].copy_from_slice(&size.to_le_bytes());
             elf
         }
         "darwin" => {
-            let mut macho = vec![0u8; 32];
+            let entry_size = if arch == "amd64" { 184 } else { 24 };
+            let mut macho = vec![0u8; 32 + 72 + entry_size];
             macho[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
             let cpu: u32 = if arch == "amd64" {
                 0x0100_0007
@@ -211,15 +225,53 @@ fn executable(system: &str, arch: &str, payload: &[u8]) -> Vec<u8> {
                 0x0100_000c
             };
             macho[4..8].copy_from_slice(&cpu.to_le_bytes());
+            macho[12] = 2; // MH_EXECUTE
+            macho[16] = 2;
+            macho[20..24].copy_from_slice(&((72 + entry_size) as u32).to_le_bytes());
+            macho[32] = 0x19; // LC_SEGMENT_64
+            macho[36] = 72;
+            macho[40..46].copy_from_slice(b"__TEXT");
+            let entry = macho.len() as u64;
+            let base = 0x1_0000_0000u64;
+            let size = entry + payload.len() as u64;
+            macho[56..64].copy_from_slice(&base.to_le_bytes());
+            macho[64..72].copy_from_slice(&size.to_le_bytes());
+            macho[80..88].copy_from_slice(&size.to_le_bytes());
+            macho[88] = 5;
+            macho[92] = 5;
+            macho[108] = entry_size as u8;
+            if arch == "amd64" {
+                macho[104] = 5; // LC_UNIXTHREAD
+                macho[112] = 4;
+                macho[116] = 42;
+                macho[248..256].copy_from_slice(&(base + entry).to_le_bytes());
+            } else {
+                macho[104..108].copy_from_slice(&0x8000_0028u32.to_le_bytes()); // LC_MAIN
+                macho[112..120].copy_from_slice(&entry.to_le_bytes());
+            }
             macho
         }
         "windows" => {
-            let mut pe = vec![0u8; 0x86];
+            let mut pe = vec![0u8; 0x200];
             pe[..2].copy_from_slice(b"MZ");
             pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
             pe[0x80..0x84].copy_from_slice(b"PE\0\0");
             let machine: u16 = if arch == "amd64" { 0x8664 } else { 0xaa64 };
             pe[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+            pe[0x86] = 1; // One section
+            pe[0x94] = 240;
+            pe[0x96] = 2; // IMAGE_FILE_EXECUTABLE_IMAGE
+            pe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
+            pe[0xa8..0xac].copy_from_slice(&0x1000u32.to_le_bytes());
+            pe[0xd0..0xd4].copy_from_slice(&0x2000u32.to_le_bytes()); // SizeOfImage
+            pe[0xd4..0xd8].copy_from_slice(&0x200u32.to_le_bytes()); // SizeOfHeaders
+            pe[0x188..0x18d].copy_from_slice(b".text");
+            let size = (payload.len() as u32).to_le_bytes();
+            pe[0x190..0x194].copy_from_slice(&size);
+            pe[0x194..0x198].copy_from_slice(&0x1000u32.to_le_bytes());
+            pe[0x198..0x19c].copy_from_slice(&size);
+            pe[0x19c..0x1a0].copy_from_slice(&0x200u32.to_le_bytes());
+            pe[0x1af] = 0x60; // Read and execute
             pe
         }
         other => panic!("unexpected system {other}"),
@@ -2528,10 +2580,35 @@ fn replace_archive(directory: &Path, names: &[String], index: usize, member: &st
 }
 
 #[test]
+fn provider_executables_require_file_backed_entry_points() {
+    for (system, kind, execute, entry) in [
+        ("linux", 16, 68, 24),          // e_type, p_flags, e_entry
+        ("darwin", 12, 92, 248),        // filetype, initprot, RIP
+        ("windows", 0x96, 0x1af, 0xa8), // COFF flags, section flags, entry RVA
+    ] {
+        let check = |bytes: &[u8]| check_executable(bytes, system, "amd64");
+        let binary = executable(system, "amd64", b"x");
+        check(&binary).unwrap();
+        assert!(check(&binary[..binary.len() - 1]).is_err(), "{system}");
+
+        // Moving the entry point one byte forward puts it just past the payload.
+        for (field, value) in [(kind, 1), (execute, 0), (entry, binary[entry] + 1)] {
+            let mut invalid = binary.clone();
+            invalid[field] = value;
+            assert!(check(&invalid).is_err(), "{system} field {field:#x}");
+        }
+    }
+}
+
+#[test]
 fn provider_publication_rejects_unusable_provider_binaries() {
     let unix = "pulumi-resource-busbar";
     let windows = "pulumi-resource-busbar.exe";
+    let mut empty_elf = vec![0u8; 64];
+    empty_elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    empty_elf[18..20].copy_from_slice(&0xb7u16.to_le_bytes());
     for (index, member, binary, needle) in [
+        (1, unix, empty_elf, "not a 64-bit little-endian ELF"),
         (
             1,
             unix,
