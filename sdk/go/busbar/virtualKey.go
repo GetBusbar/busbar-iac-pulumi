@@ -6,7 +6,9 @@ package busbar
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/getbusbar/pulumi-busbar/sdk/go/busbar/internal"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
@@ -95,6 +97,26 @@ func NewVirtualKey(ctx *pulumi.Context,
 	name string, args *VirtualKeyArgs, opts ...pulumi.ResourceOption) (*VirtualKey, error) {
 	if args != nil {
 		argsCopy := *args
+		switch values := args.AllowedPools.(type) {
+		case pulumi.StringArray:
+			argsCopy.AllowedPools = slices.Clone(values)
+		case *pulumi.StringArray:
+			if values == nil {
+				argsCopy.AllowedPools = nil
+			} else {
+				argsCopy.AllowedPools = slices.Clone(*values)
+			}
+		}
+		switch values := args.Labels.(type) {
+		case pulumi.StringMap:
+			argsCopy.Labels = maps.Clone(values)
+		case *pulumi.StringMap:
+			if values == nil {
+				argsCopy.Labels = nil
+			} else {
+				argsCopy.Labels = maps.Clone(*values)
+			}
+		}
 		args = &argsCopy
 	}
 	if args == nil {

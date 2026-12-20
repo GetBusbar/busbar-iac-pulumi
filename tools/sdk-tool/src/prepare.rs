@@ -80,11 +80,38 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
         let path = directory.join("busbar").join(filename);
         let mut source = read(&path)?;
         // RegisterResource reads args from a goroutine; copy them so callers may reuse theirs.
+        // Both values and pointers implement Pulumi inputs. Leave deferred inputs intact.
+        let collections: &[(&str, &str, &str)] = match name {
+            "Hook" => &[("Phase", "StringArray", "slices")],
+            "VirtualKey" => &[
+                ("AllowedPools", "StringArray", "slices"),
+                ("Labels", "StringMap", "maps"),
+            ],
+            _ => &[],
+        };
+        let mut clones = String::new();
+        for (field, kind, package) in collections {
+            clones.push_str(&format!(
+                "\t\tswitch values := args.{field}.(type) {{\n\
+                 \t\tcase pulumi.{kind}:\n\
+                 \t\t\targsCopy.{field} = {package}.Clone(values)\n\
+                 \t\tcase *pulumi.{kind}:\n\
+                 \t\t\tif values == nil {{\n\
+                 \t\t\t\targsCopy.{field} = nil\n\
+                 \t\t\t}} else {{\n\
+                 \t\t\t\targsCopy.{field} = {package}.Clone(*values)\n\
+                 \t\t\t}}\n\
+                 \t\t}}\n"
+            ));
+        }
         let anchor = format!(
-            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args == nil {{"
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\
+             \tif args == nil {{"
         );
         let replacement = format!(
-            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\tif args != nil {{\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}}\n\tif args == nil {{"
+            "name string, args *{name}Args, opts ...pulumi.ResourceOption) (*{name}, error) {{\n\
+             \tif args != nil {{\n\t\targsCopy := *args\n{clones}\t\targs = &argsCopy\n\t}}\n\
+             \tif args == nil {{"
         );
         source = go(&source, &anchor, &replacement)?;
         // Limit capacity so append never writes into caller-owned options.
@@ -94,11 +121,12 @@ pub fn prepare_go(directory: &Path) -> Result<(), String> {
             "opts = append(opts[:len(opts):len(opts)], secrets)",
         )?;
         if name != "Provider" {
-            source = go(
-                &source,
-                "\t\"context\"\n\t\"reflect\"",
-                "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"",
-            )?;
+            let imports = match name {
+                "Hook" => "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"slices\"",
+                "VirtualKey" => "\t\"context\"\n\t\"fmt\"\n\t\"maps\"\n\t\"reflect\"\n\t\"slices\"",
+                _ => "\t\"context\"\n\t\"fmt\"\n\t\"reflect\"",
+            };
+            source = go(&source, "\t\"context\"\n\t\"reflect\"", imports)?;
             source = go(
                 &source,
                 &format!(

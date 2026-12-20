@@ -87,17 +87,21 @@ fn go_stock() -> Edits {
             ),
         ],
     )];
-    let copy_args = edit(
-        "\tif args != nil {\n\t\targsCopy := *args\n\t\targs = &argsCopy\n\t}\n",
-        "",
-    );
+    let copy_args = |filename: &str| {
+        let source = read(&root().join("sdk/go/busbar").join(filename));
+        let start = source
+            .find("\tif args != nil {\n\t\targsCopy := *args\n")
+            .unwrap();
+        let end = source.find("\tif args == nil {").unwrap();
+        edit(&source[start..end], "")
+    };
     let copy_opts = edit(
         "opts = append(opts[:len(opts):len(opts)], secrets)",
         "opts = append(opts, secrets)",
     );
     go.push((
         "busbar/provider.go".to_string(),
-        vec![copy_args.clone(), copy_opts.clone()],
+        vec![copy_args("provider.go"), copy_opts.clone()],
     ));
     for (name, filename, module, get_secrets) in [
         (
@@ -152,7 +156,7 @@ fn go_stock() -> Edits {
                 ),
             ),
             copy_opts.clone(),
-            copy_args.clone(),
+            copy_args(filename),
         ];
         edits.push(edit(
             &format!("{name}Array{{resource}} // resource is returned by New{name}."),
@@ -163,6 +167,12 @@ fn go_stock() -> Edits {
             &format!("{name}Map{{ \"key\": {name}Args{{...}} }}"),
         ));
         edits.push(edit("\t\"fmt\"\n", ""));
+        if matches!(name, "Hook" | "VirtualKey") {
+            edits.push(edit("\t\"slices\"\n", ""));
+        }
+        if name == "VirtualKey" {
+            edits.push(edit("\t\"maps\"\n", ""));
+        }
         for (method, argument, lookup) in [
             ("Index", "i", format!("vs[0].([]*{name})[vs[1].(int)]")),
             (
