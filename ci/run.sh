@@ -23,16 +23,10 @@ command -v node >/dev/null || { echo "Node.js is required on the CI runner" >&2;
 command -v npm >/dev/null || { echo "npm is required on the CI runner" >&2; exit 1; }
 (
     cd sdk/nodejs
-    lockfile="../../ci/nodejs-package-lock.json"
-    if [ ! -f "$lockfile" ]; then
-        echo "Missing pinned Node.js lockfile: $lockfile" >&2
+    if [ ! -f package-lock.json ]; then
+        echo "Missing pinned Node.js lockfile: sdk/nodejs/package-lock.json" >&2
         exit 1
     fi
-    cleanup_nodejs() {
-        rm -f package-lock.json
-    }
-    trap cleanup_nodejs EXIT
-    cp "$lockfile" package-lock.json
     npm ci --include=dev --ignore-scripts --no-audit --no-fund
     npm test
 )

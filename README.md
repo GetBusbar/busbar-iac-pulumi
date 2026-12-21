@@ -32,7 +32,7 @@ The `@getbusbar/pulumi-busbar` package is generated in [`sdk/nodejs/`](sdk/nodej
 
 ```bash
 make build_nodejs VERSION=0.2.0
-(cd sdk/nodejs && npm install && npm pack)
+(cd sdk/nodejs && npm ci && npm pack)
 npm install /path/to/checkout/sdk/nodejs/getbusbar-pulumi-busbar-0.2.0.tgz  # in your project
 ```
 
@@ -161,7 +161,7 @@ The npm and PyPI packages are built and published separately, from the same tag 
 These rules don't check `.gitignore`, so ignored files can end up in a release if they match the rules. Stale build output is one example. Run `git status --ignored sdk` first, and publish only files built for this version:
 
 ```bash
-(cd sdk/nodejs && npm install && npm pack && npm publish "./getbusbar-pulumi-busbar-$VERSION.tgz" --access public)
+(cd sdk/nodejs && npm ci && npm pack && npm publish "./getbusbar-pulumi-busbar-$VERSION.tgz" --access public)
 (cd sdk/python && rm -rf dist build pulumi_busbar.egg-info && python -m build && twine upload dist/*)
 ```
 
