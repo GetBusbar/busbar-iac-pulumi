@@ -245,6 +245,20 @@ pub fn prepare_nodejs(directory: &Path) -> Result<(), String> {
             Value::Array(vec![Value::str("bin"), Value::str("README.md")]),
         )
         .map_err(context)?;
+    package
+        .set(
+            "overrides",
+            Value::Object(vec![
+                ("@opentelemetry/core".to_string(), Value::str("^2.12.2")),
+                (
+                    "@opentelemetry/resources".to_string(),
+                    Value::str("^2.12.1"),
+                ),
+                ("google-protobuf".to_string(), Value::str("^4.0.3")),
+                ("yargs".to_string(), Value::str("^18.1.0")),
+            ]),
+        )
+        .map_err(context)?;
     if package.get("scripts").is_none() {
         package
             .set("scripts", Value::Object(Vec::new()))

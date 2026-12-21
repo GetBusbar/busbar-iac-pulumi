@@ -36,5 +36,11 @@
     "files": [
         "bin",
         "README.md"
-    ]
+    ],
+    "overrides": {
+        "@opentelemetry/core": "^2.12.2",
+        "@opentelemetry/resources": "^2.12.1",
+        "google-protobuf": "^4.0.3",
+        "yargs": "^18.1.0"
+    }
 }

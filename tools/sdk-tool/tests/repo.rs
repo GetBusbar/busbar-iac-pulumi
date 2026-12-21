@@ -87,7 +87,7 @@ fn ci_runs_every_check_and_fails_fast() {
         r#"{"version":"0.0.1"}"#,
     );
     write(
-        &fixture.join("ci/nodejs-package-lock.json"),
+        &fixture.join("sdk/nodejs/package-lock.json"),
         r#"{"name":"@getbusbar/pulumi-busbar","lockfileVersion":3}"#,
     );
     let stub = r#"#!/bin/sh
@@ -155,9 +155,10 @@ count=$(wc -l < "$LOG" | tr -d ' ')
             read(&fixture.join("sdk/nodejs/package.json")),
             r#"{"version":"0.0.1"}"#
         );
-        assert!(
-            !fixture.join("sdk/nodejs/package-lock.json").exists(),
-            "temporary package-lock.json must be cleaned up"
+        assert_eq!(
+            read(&fixture.join("sdk/nodejs/package-lock.json")),
+            r#"{"name":"@getbusbar/pulumi-busbar","lockfileVersion":3}"#,
+            "committed package-lock.json must stay intact"
         );
     }
 }

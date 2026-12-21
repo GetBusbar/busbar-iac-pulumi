@@ -47,7 +47,17 @@ provider:: schema ## Build the pulumi-resource-busbar plugin binary (embeds the 
 build_sdks:: build_nodejs build_python build_go ## Generate all language SDKs
 
 build_nodejs:: schema ## Generate the TypeScript/JavaScript SDK
-	"$(BIN)/$(TFGEN)" nodejs --out sdk/nodejs
+	@set -e; \
+	lockfile=""; \
+	if [ -f sdk/nodejs/package-lock.json ]; then \
+		lockfile="$$(mktemp)"; \
+		trap '[ -n "$$lockfile" ] && rm -f "$$lockfile"' EXIT; \
+		cp sdk/nodejs/package-lock.json "$$lockfile"; \
+	fi; \
+	"$(BIN)/$(TFGEN)" nodejs --out sdk/nodejs; \
+	if [ -n "$$lockfile" ]; then \
+		cp "$$lockfile" sdk/nodejs/package-lock.json; \
+	fi
 	$(SDK_TOOL) prepare-nodejs sdk/nodejs
 
 build_python:: schema ## Generate the Python SDK

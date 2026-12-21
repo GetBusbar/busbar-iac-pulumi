@@ -7,10 +7,9 @@ sdk/nodejs/*.tgz
 # Go
 vendor/
 
-# Node SDK build artifacts (generated .ts sources ARE committed; build output is not)
+# Node SDK build artifacts (generated .ts sources and package-lock.json ARE committed; build output is not)
 sdk/nodejs/bin/
 sdk/nodejs/node_modules/
-sdk/nodejs/package-lock.json
 sdk/nodejs/yarn.lock
 
 # Python build artifacts
