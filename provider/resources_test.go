@@ -90,7 +90,7 @@ func TestSchemaPostProcessorEscapesConfigYAMLPlaceholder(t *testing.T) {
 
 // hasUnescapedPlaceholder reports whether block has a ${BUSBAR_...} placeholder not written as $${BUSBAR_...}.
 func hasUnescapedPlaceholder(block string) bool {
-	return strings.Contains(block, "${BUSBAR_") && !strings.Contains(block, "$${BUSBAR_")
+	return strings.Contains(strings.ReplaceAll(block, "$${BUSBAR_", ""), "${BUSBAR_")
 }
 
 func TestHasUnescapedPlaceholder(t *testing.T) {
