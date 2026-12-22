@@ -532,7 +532,7 @@ fn config_yaml_example_escapes_env_placeholder() {
         "{yaml_block}"
     );
     assert!(
-        !yaml_block.contains("${BUSBAR_") || yaml_block.contains("$${BUSBAR_"),
+        !yaml_block.replace("$${BUSBAR_", "").contains("${BUSBAR_"),
         "{yaml_block}"
     );
 }

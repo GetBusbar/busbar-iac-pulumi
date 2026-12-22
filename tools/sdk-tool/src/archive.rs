@@ -218,6 +218,10 @@ fn parse_tar<R: Read>(reader: &mut R, expected_members: &[&str]) -> Result<Vec<E
                 header[156] as char
             ));
         }
+        // Extractors join a prefix to the name, so the name alone would not be the path.
+        if header[345..500].iter().any(|&byte| byte != 0) {
+            return Err("unsupported tar member path prefix".to_string());
+        }
         let name_end = header[..100]
             .iter()
             .position(|&byte| byte == 0)

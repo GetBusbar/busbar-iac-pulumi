@@ -1178,6 +1178,31 @@ fn archives_name_hidden_changes_and_allow_vendored_modules() {
 }
 
 #[test]
+fn archives_refuse_ignored_assembly_and_syso_files() {
+    // go build assembles .s files and links .syso files, even with CGO_ENABLED=0.
+    let f = Fixture::new();
+    f.write("provider/resources.go", "package busbar\n");
+    f.write("LICENSE", "license");
+    f.init();
+    let builds = Cell::new(0);
+    let mut release = Release::new(&f.root, git_with_fake_builds(&builds));
+    f.write(".git/info/exclude", "*.s\n*.syso\n");
+    for name in [
+        "provider/zz_local.s",
+        "provider/cmd/pulumi-resource-busbar/x_windows_amd64.syso",
+    ] {
+        f.write(name, "ignored");
+        refused(release.archives("0.2.0", &f.root.join("dist")), name);
+        assert_eq!(builds.get(), 0, "built with {name}");
+        fs::remove_file(f.root.join(name)).unwrap();
+    }
+    // The -mod=readonly build never reads vendored modules.
+    f.write("provider/vendor/example.com/mod/x.s", "ignored");
+    release.archives("0.2.0", &f.root.join("dist")).unwrap();
+    assert_eq!(builds.get(), 6);
+}
+
+#[test]
 fn provider_publication_refuses_unexpected_assets() {
     let f = Fixture::new();
     let (directory, _) = f.provider_assets();
@@ -2888,6 +2913,53 @@ fn verify_tar_gz_rejects_wrong_members_and_damaged_streams() {
     fs::write(&archive, &compressed[..compressed.len() / 2]).unwrap();
     let error = sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap_err();
     assert!(error.contains("gzip decompression failed"), "{error}");
+}
+
+#[test]
+fn verify_tar_gz_rejects_ustar_prefix() {
+    // Extractors join the prefix field to the name: other/dir + LICENSE is not LICENSE.
+    let scratch = temp();
+    let binary = scratch.path().join("binary");
+    let license = scratch.path().join("license");
+    fs::write(&binary, vec![7u8; 2000]).unwrap();
+    fs::write(&license, b"Apache-2.0\n").unwrap();
+    let expected = ["pulumi-resource-busbar", "LICENSE"];
+    let mut tar = Vec::new();
+    sdk_tool::archive::write_tar(
+        &mut tar,
+        &[
+            Member {
+                name: expected[0],
+                path: &binary,
+                mode: 0o755,
+            },
+            Member {
+                name: expected[1],
+                path: &license,
+                mode: 0o644,
+            },
+        ],
+    )
+    .unwrap();
+    let archive = scratch.path().join("archive.tar.gz");
+    gzip_to(&archive, &tar);
+    sdk_tool::archive::verify_tar_gz(&archive, &expected).unwrap();
+    // The second header follows the first one and its 2000 bytes padded to 2048.
+    for (offset, name) in [(0, expected[0]), (512 + 2048, expected[1])] {
+        let mut prefixed = tar.clone();
+        let header = &mut prefixed[offset..offset + 512];
+        assert_eq!(field(&header[..100]), name);
+        header[345..354].copy_from_slice(b"other/dir");
+        header[148..156].fill(b' ');
+        let sum: u64 = header.iter().map(|&byte| u64::from(byte)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        gzip_to(&archive, &prefixed);
+        let result = sdk_tool::archive::verify_tar_gz(&archive, &expected);
+        assert!(
+            matches!(&result, Err(error) if error.contains("unsupported tar member path prefix")),
+            "{name}: {result:?}"
+        );
+    }
 }
 
 #[test]

@@ -62,11 +62,12 @@ ci:
     - chmod -R u+w "$CI_BUILDS_DIR/go-path" "$CI_PROJECT_DIR/.go" 2>/dev/null || true # leave this slot removable
 
 # Scrubbed one-way GitHub mirror (GetBusbar public org only, fail-closed; OpenBao ci-kv role github-mirror / github-mirror-tag).
+# Runs only after the ci job succeeds.
 mirror:
   stage: check
   tags: [native]
   timeout: 6h
-  needs: []
+  needs: [{job: ci, artifacts: false}]
   cache: []
   resource_group: github-mirror
   rules:

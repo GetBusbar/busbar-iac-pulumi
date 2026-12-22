@@ -1089,8 +1089,9 @@ impl<R: Runner> Release<R> {
     fn verify_archive_inputs(&mut self, version: &str) -> Result<Vec<u8>, Error> {
         self.require_release_head(version)?;
         // go build reads the working tree, so also refuse edits git status hides:
-        // assume-unchanged/skip-worktree entries and ignored Go files. Vendored
-        // modules are ignored by the -mod=readonly build below.
+        // assume-unchanged/skip-worktree entries and ignored files go build compiles
+        // or links (.go, .s, .syso). Vendored modules are ignored by the
+        // -mod=readonly build below.
         let mut status = vec![
             "git",
             "status",
@@ -1115,6 +1116,8 @@ impl<R: Runner> Release<R> {
             "--exclude-standard",
             "--",
             "provider/*.go",
+            "provider/*.s",
+            "provider/*.syso",
             ":(exclude,glob)provider/**/vendor/**",
         ])?));
         if !changed.is_empty() {

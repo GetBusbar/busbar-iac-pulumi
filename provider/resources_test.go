@@ -88,6 +88,31 @@ func TestSchemaPostProcessorEscapesConfigYAMLPlaceholder(t *testing.T) {
 	}
 }
 
+// hasUnescapedPlaceholder reports whether block has a ${BUSBAR_...} placeholder not written as $${BUSBAR_...}.
+func hasUnescapedPlaceholder(block string) bool {
+	return strings.Contains(strings.ReplaceAll(block, "$${BUSBAR_", ""), "${BUSBAR_")
+}
+
+func TestHasUnescapedPlaceholder(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block string
+		want  bool
+	}{
+		{"none", "env: BUSBAR_ADMIN_TOKEN", false},
+		{"escaped", "a: $${BUSBAR_A}", false},
+		{"unescaped", "a: ${BUSBAR_A}", true},
+		{"escaped then unescaped", "a: $${BUSBAR_A}\nb: ${BUSBAR_B}", true},
+		{"unescaped then escaped", "b: ${BUSBAR_B}\na: $${BUSBAR_A}", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasUnescapedPlaceholder(tc.block); got != tc.want {
+				t.Fatalf("hasUnescapedPlaceholder(%q) = %v, want %v", tc.block, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCommittedSchemaEscapesConfigYAMLPlaceholder(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("cmd", "pulumi-resource-busbar", "schema-embed.json"))
 	if err != nil {
@@ -109,7 +134,7 @@ func TestCommittedSchemaEscapesConfigYAMLPlaceholder(t *testing.T) {
 	if !strings.Contains(yamlBlock, "env: BUSBAR_ADMIN_TOKEN") {
 		t.Fatalf("YAML example missing expected token env reference:\n%s", yamlBlock)
 	}
-	if strings.Contains(yamlBlock, "${BUSBAR_") && !strings.Contains(yamlBlock, "$${BUSBAR_") {
+	if hasUnescapedPlaceholder(yamlBlock) {
 		t.Fatalf("YAML example still has unescaped placeholder:\n%s", yamlBlock)
 	}
 }

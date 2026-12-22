@@ -127,6 +127,29 @@ fn ci_runs_on_the_promotion_branches() {
 }
 
 #[test]
+fn mirror_runs_only_after_ci_passes() {
+    // A public mirror or release must never start beside, or survive, a failing ci job.
+    let ci = ci();
+    let mirror = block(&ci, "mirror");
+    let needs: Vec<&str> = mirror
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("  needs:"))
+        .collect();
+    assert_eq!(needs, ["  needs: [{job: ci, artifacts: false}]"]);
+    for name in ["ci", "mirror"] {
+        assert!(
+            !block(&ci, name).join("\n").contains("allow_failure"),
+            "the {name} job must not allow failure"
+        );
+    }
+    assert!(
+        !mirror.join("\n").contains("when: always"),
+        "the mirror job must not run after a failed ci job"
+    );
+}
+
+#[test]
 fn ci_logic_lives_in_scripts() {
     let ci = ci();
     assert!(
