@@ -52,7 +52,7 @@ class _ExportableConfig(types.ModuleType):
     @_builtins.property
     def insecure(self) -> Optional[bool]:
         """
-        Skip TLS certificate verification. Development only; never use against production.
+        Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
         """
         return __config__.get_bool('insecure')
 

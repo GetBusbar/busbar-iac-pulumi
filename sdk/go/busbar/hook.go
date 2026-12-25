@@ -71,13 +71,13 @@ import (
 type Hook struct {
 	pulumi.CustomResourceState
 
-	// Whether this hook is the default for its stage. Defaults to false.
+	// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 	Default pulumi.BoolOutput `pulumi:"default"`
-	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+	// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 	Global pulumi.BoolOutput `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringOutput `pulumi:"kind"`
-	// Signed hook plugin name or alias installed on the gateway.
+	// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 	Module pulumi.StringOutput `pulumi:"module"`
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name pulumi.StringOutput `pulumi:"name"`
@@ -177,13 +177,13 @@ func GetHook(ctx *pulumi.Context,
 
 // Input properties used for looking up and filtering Hook resources.
 type hookState struct {
-	// Whether this hook is the default for its stage. Defaults to false.
+	// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 	Default *bool `pulumi:"default"`
-	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+	// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 	Global *bool `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind *string `pulumi:"kind"`
-	// Signed hook plugin name or alias installed on the gateway.
+	// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 	Module *string `pulumi:"module"`
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name *string `pulumi:"name"`
@@ -214,13 +214,13 @@ type hookState struct {
 }
 
 type HookState struct {
-	// Whether this hook is the default for its stage. Defaults to false.
+	// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 	Default pulumi.BoolPtrInput
-	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+	// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 	Global pulumi.BoolPtrInput
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringPtrInput
-	// Signed hook plugin name or alias installed on the gateway.
+	// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 	Module pulumi.StringPtrInput
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name pulumi.StringPtrInput
@@ -255,13 +255,13 @@ func (HookState) ElementType() reflect.Type {
 }
 
 type hookArgs struct {
-	// Whether this hook is the default for its stage. Defaults to false.
+	// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 	Default *bool `pulumi:"default"`
-	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+	// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 	Global *bool `pulumi:"global"`
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind string `pulumi:"kind"`
-	// Signed hook plugin name or alias installed on the gateway.
+	// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 	Module string `pulumi:"module"`
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name *string `pulumi:"name"`
@@ -293,13 +293,13 @@ type hookArgs struct {
 
 // The set of arguments for constructing a Hook resource.
 type HookArgs struct {
-	// Whether this hook is the default for its stage. Defaults to false.
+	// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 	Default pulumi.BoolPtrInput
-	// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+	// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 	Global pulumi.BoolPtrInput
 	// Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
 	Kind pulumi.StringInput
-	// Signed hook plugin name or alias installed on the gateway.
+	// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 	Module pulumi.StringInput
 	// Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
 	Name pulumi.StringPtrInput
@@ -416,12 +416,12 @@ func (o HookOutput) ToHookOutputWithContext(ctx context.Context) HookOutput {
 	return o
 }
 
-// Whether this hook is the default for its stage. Defaults to false.
+// Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
 func (o HookOutput) Default() pulumi.BoolOutput {
 	return o.ApplyT(func(v *Hook) pulumi.BoolOutput { return v.Default }).(pulumi.BoolOutput)
 }
 
-// Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+// Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
 func (o HookOutput) Global() pulumi.BoolOutput {
 	return o.ApplyT(func(v *Hook) pulumi.BoolOutput { return v.Global }).(pulumi.BoolOutput)
 }
@@ -431,7 +431,7 @@ func (o HookOutput) Kind() pulumi.StringOutput {
 	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.Kind }).(pulumi.StringOutput)
 }
 
-// Signed hook plugin name or alias installed on the gateway.
+// Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
 func (o HookOutput) Module() pulumi.StringOutput {
 	return o.ApplyT(func(v *Hook) pulumi.StringOutput { return v.Module }).(pulumi.StringOutput)
 }

@@ -102,7 +102,7 @@ export interface ProviderArgs {
      */
     endpoint?: pulumi.Input<string | undefined>;
     /**
-     * Skip TLS certificate verification. Development only; never use against production.
+     * Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
      */
     insecure?: pulumi.Input<boolean | undefined>;
     /**

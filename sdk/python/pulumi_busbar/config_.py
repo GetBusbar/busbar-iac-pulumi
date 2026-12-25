@@ -48,7 +48,7 @@ class _ConfigState:
         """
         Input properties used for looking up and filtering Config resources.
 
-        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
+        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `config_generation` in the body must agree with it when present.
         :param pulumi.Input[_builtins.str] document: The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
         """
         if config_version is not None:
@@ -60,7 +60,7 @@ class _ConfigState:
     @pulumi.getter(name="configVersion")
     def config_version(self) -> pulumi.Input[Optional[_builtins.int]]:
         """
-        Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
+        Records the gateway's durable `config_generation` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `config_generation` in the body must agree with it when present.
         """
         return pulumi.get(self, "config_version")
 
@@ -90,7 +90,7 @@ class Config(pulumi.CustomResource):
                  document: pulumi.Input[Optional[_builtins.str]] = None,
                  __props__=None):
         """
-        A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
+        A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. GET /config returns redacted JSON instead of the raw YAML document. Generation-change warnings surface possible out-of-band edits because Terraform cannot diff the live document. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
 
         ## Example Usage
 
@@ -108,11 +108,17 @@ class Config(pulumi.CustomResource):
         # no-op on the gateway (there is no "unapply"); it only drops Terraform's tracking.
         running = busbar.Config("running", document=json.dumps({
             "config": {
-                "models": {
-                    "claude-sonnet": {
-                        "provider": "anthropic",
-                        "max_concurrent": 8,
-                        "max_requests": -1,
+                "config_version": 1,
+                "store": {
+                    "module": "memory",
+                },
+                "pools": {
+                    "models": {
+                        "claude-sonnet": {
+                            "provider": "anthropic",
+                            "max_concurrent": 8,
+                            "max_requests": -1,
+                        },
                     },
                 },
                 "providers": {
@@ -125,13 +131,16 @@ class Config(pulumi.CustomResource):
                 "identity-providers": {
                     "admin-tokens": {
                         "module": "admin-tokens",
-                        "token": {
-                            "env": "BUSBAR_ADMIN_TOKEN",
+                        "settings": {
+                            "sha256": "${BUSBAR_ADMIN_TOKEN_SHA256}",
                         },
                     },
                 },
                 "auth": {
                     "chain": ["keys"],
+                    "signing_key": {
+                        "file": "/etc/busbar/signing.key",
+                    },
                     "admin_auth": ["admin-tokens"],
                 },
             },
@@ -169,7 +178,7 @@ class Config(pulumi.CustomResource):
                  args: ConfigArgs,
                  opts: Optional[pulumi.ResourceOptions] = None):
         """
-        A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
+        A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. GET /config returns redacted JSON instead of the raw YAML document. Generation-change warnings surface possible out-of-band edits because Terraform cannot diff the live document. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
 
         ## Example Usage
 
@@ -187,11 +196,17 @@ class Config(pulumi.CustomResource):
         # no-op on the gateway (there is no "unapply"); it only drops Terraform's tracking.
         running = busbar.Config("running", document=json.dumps({
             "config": {
-                "models": {
-                    "claude-sonnet": {
-                        "provider": "anthropic",
-                        "max_concurrent": 8,
-                        "max_requests": -1,
+                "config_version": 1,
+                "store": {
+                    "module": "memory",
+                },
+                "pools": {
+                    "models": {
+                        "claude-sonnet": {
+                            "provider": "anthropic",
+                            "max_concurrent": 8,
+                            "max_requests": -1,
+                        },
                     },
                 },
                 "providers": {
@@ -204,13 +219,16 @@ class Config(pulumi.CustomResource):
                 "identity-providers": {
                     "admin-tokens": {
                         "module": "admin-tokens",
-                        "token": {
-                            "env": "BUSBAR_ADMIN_TOKEN",
+                        "settings": {
+                            "sha256": "${BUSBAR_ADMIN_TOKEN_SHA256}",
                         },
                     },
                 },
                 "auth": {
                     "chain": ["keys"],
+                    "signing_key": {
+                        "file": "/etc/busbar/signing.key",
+                    },
                     "admin_auth": ["admin-tokens"],
                 },
             },
@@ -287,7 +305,7 @@ class Config(pulumi.CustomResource):
         :param str resource_name: The unique name of the resulting resource.
         :param pulumi.Input[str] id: The unique provider ID of the resource to lookup.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
+        :param pulumi.Input[_builtins.int] config_version: Records the gateway's durable `config_generation` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `config_generation` in the body must agree with it when present.
         :param pulumi.Input[_builtins.str] document: The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
         """
         opts = pulumi.ResourceOptions.merge(opts, pulumi.ResourceOptions(id=id))
@@ -302,7 +320,7 @@ class Config(pulumi.CustomResource):
     @pulumi.getter(name="configVersion")
     def config_version(self) -> pulumi.Output[_builtins.int]:
         """
-        Records the gateway's durable `config_generation` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `config_generation`.
+        Records the gateway's durable `config_generation` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `config_generation` in the body must agree with it when present.
         """
         return pulumi.get(self, "config_version")
 

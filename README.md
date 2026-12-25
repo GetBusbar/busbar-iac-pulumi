@@ -145,6 +145,8 @@ release publish-provider "$VERSION" --github-repo GetBusbar/pulumi-busbar
 
 The archives cover Linux, macOS and Windows on amd64 and arm64. They use Pulumi's `pulumi-resource-busbar-vVERSION-OS-ARCH.tar.gz` naming and come with a `SHA256SUMS` file. The Windows archive contains the `.exe` binary. Use a separate archive destination for each version. To replace an existing archive set, you need a filesystem on macOS or Linux that supports atomic directory exchange.
 
+Sign `SHA256SUMS` and attach build provenance (for example with `cosign sign-blob --bundle SHA256SUMS.sigstore.json SHA256SUMS` or GitHub Artifact Attestations) before publishing the release, so consumers can verify `SHA256SUMS` independently of the release archive storage.
+
 The Go module is in `sdk/`, so `publish-sdk` pushes an `sdk/vVERSION` tag. That tag points to a commit of the generated SDK that descends from the root release tag. The root tag is never moved.
 
 - **Retries:** Retries can reuse matching SDK tags and provider assets. If an existing tag or asset conflicts, the release fails and nothing is replaced. On a draft, a retry checks the completed assets, then replaces any incomplete `starter` assets. Assets are never added to an already-published release.

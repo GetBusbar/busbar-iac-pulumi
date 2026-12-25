@@ -4,10 +4,10 @@
 // go.mod replace directive; it is never published.
 module github.com/GetBusbar/terraform-provider-busbar/shim
 
-go 1.26.11
+go 1.26.12
 
 require (
-	github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261214035246-d0d57c8c52c0
+	github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261225033926-928cf3ebfbeb
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 )
 
@@ -22,5 +22,5 @@ require (
 	github.com/mitchellh/go-testing-interface v1.14.1 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 )

@@ -33,9 +33,9 @@ class VirtualKeyArgs:
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
-        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
         """
@@ -96,7 +96,7 @@ class VirtualKeyArgs:
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "expires_in")
 
@@ -120,7 +120,7 @@ class VirtualKeyArgs:
     @pulumi.getter
     def issue(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "issue")
 
@@ -176,9 +176,9 @@ class _VirtualKeyState:
         :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
-        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
         :param pulumi.Input[_builtins.str] issued_secret: Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
@@ -265,7 +265,7 @@ class _VirtualKeyState:
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "expires_in")
 
@@ -289,7 +289,7 @@ class _VirtualKeyState:
     @pulumi.getter
     def issue(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "issue")
 
@@ -386,7 +386,7 @@ class VirtualKey(pulumi.CustomResource):
                  name: pulumi.Input[Optional[_builtins.str]] = None,
                  __props__=None):
         """
-        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
+        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in `allowed_pools`. The token is returned once at creation and stored as a sensitive value. Managing this resource requires `get_keys_id`, `post_keys`, `patch_keys_id`, `delete_keys_id`, and `get_operations_key`. Terraform uses `get_operations_key` to recover ambiguous mints via operation receipts. Refresh removes a missing key from state when the gateway returns HTTP 404 with reason `unknown_resource`.
 
         ## Example Usage
 
@@ -400,8 +400,7 @@ class VirtualKey(pulumi.CustomResource):
         app = busbar.VirtualKey("app",
             name="checkout-service",
             group="engineering",
-            allowed_pools=["smart"],
-            expires_in="90d")
+            allowed_pools=["smart"])
         pulumi.export("appKeyToken", app.token)
         ```
 
@@ -411,6 +410,8 @@ class VirtualKey(pulumi.CustomResource):
 
         Virtual keys are imported by their server-assigned id (the signed token and any
         issued secret cannot be recovered; they are create-only and stay null after import).
+        Keep mint-only attributes (expires_in, issue) omitted in your resource block when
+        adopting an existing key so the first plan does not revoke and replace it.
 
         ```sh
         $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -422,9 +423,9 @@ class VirtualKey(pulumi.CustomResource):
         :param pulumi.Input[Sequence[pulumi.Input[_builtins.str]]] allowed_pools: Pools this key may target: a list names those pools, ["*"] is every pool, and an omitted or empty list reaches none (deny by default). Immutable; changing it replaces the key.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
-        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
         :param pulumi.Input[_builtins.str] name: Human-readable label (<= 256 chars). Immutable; changing it replaces the key.
         """
@@ -435,7 +436,7 @@ class VirtualKey(pulumi.CustomResource):
                  args: Optional[VirtualKeyArgs] = None,
                  opts: Optional[pulumi.ResourceOptions] = None):
         """
-        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
+        A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in `allowed_pools`. The token is returned once at creation and stored as a sensitive value. Managing this resource requires `get_keys_id`, `post_keys`, `patch_keys_id`, `delete_keys_id`, and `get_operations_key`. Terraform uses `get_operations_key` to recover ambiguous mints via operation receipts. Refresh removes a missing key from state when the gateway returns HTTP 404 with reason `unknown_resource`.
 
         ## Example Usage
 
@@ -449,8 +450,7 @@ class VirtualKey(pulumi.CustomResource):
         app = busbar.VirtualKey("app",
             name="checkout-service",
             group="engineering",
-            allowed_pools=["smart"],
-            expires_in="90d")
+            allowed_pools=["smart"])
         pulumi.export("appKeyToken", app.token)
         ```
 
@@ -460,6 +460,8 @@ class VirtualKey(pulumi.CustomResource):
 
         Virtual keys are imported by their server-assigned id (the signed token and any
         issued secret cannot be recovered; they are create-only and stay null after import).
+        Keep mint-only attributes (expires_in, issue) omitted in your resource block when
+        adopting an existing key so the first plan does not revoke and replace it.
 
         ```sh
         $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -547,9 +549,9 @@ class VirtualKey(pulumi.CustomResource):
         :param pulumi.Input[_builtins.int] created_at: Unix seconds the key was minted.
         :param pulumi.Input[_builtins.bool] enabled: Whether the key resolves. New keys default to true. Omitting enabled on an existing key preserves its current value. Set enabled = true to re-enable a disabled key. Changed in place.
         :param pulumi.Input[_builtins.int] expires_at: Token expiry in Unix seconds. Set it for an absolute expiry, or read the expiry the gateway chose. Immutable; changing it replaces the key.
-        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] expires_in: Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] group: The existing gateway group this key binds to; its budgets and rate limits apply to the key. Unset means no group (authenticated, unlimited). Changed in place.
-        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        :param pulumi.Input[_builtins.str] issue: Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         :param pulumi.Input[_builtins.str] issued_public_id: Public id of the issued credential (for sigv4, the AWS access key id), when issue is set. Returned only at creation.
         :param pulumi.Input[_builtins.str] issued_secret: Secret of the issued credential (for sigv4, the AWS secret access key), when issue is set. Returned only at creation; stored in state and never re-read.
         :param pulumi.Input[Mapping[str, pulumi.Input[_builtins.str]]] labels: Mint-time labels echoed onto the key's metric series. Immutable; changing them replaces the key.
@@ -612,7 +614,7 @@ class VirtualKey(pulumi.CustomResource):
     @pulumi.getter(name="expiresIn")
     def expires_in(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
-        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+        Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expires_at`. Unset with `expires_at` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "expires_in")
 
@@ -628,7 +630,7 @@ class VirtualKey(pulumi.CustomResource):
     @pulumi.getter
     def issue(self) -> pulumi.Output[Optional[_builtins.str]]:
         """
-        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+        Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
         """
         return pulumi.get(self, "issue")
 
