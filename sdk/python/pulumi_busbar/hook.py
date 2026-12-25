@@ -38,9 +38,9 @@ class HookArgs:
         The set of arguments for constructing a Hook resource.
 
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
-        :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
-        :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        :param pulumi.Input[_builtins.str] module: Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
+        :param pulumi.Input[_builtins.bool] default: Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] on_empty: Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
@@ -104,7 +104,7 @@ class HookArgs:
     @pulumi.getter
     def module(self) -> pulumi.Input[_builtins.str]:
         """
-        Signed hook plugin name or alias installed on the gateway.
+        Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         """
         return pulumi.get(self, "module")
 
@@ -116,7 +116,7 @@ class HookArgs:
     @pulumi.getter
     def default(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether this hook is the default for its stage. Defaults to false.
+        Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
         """
         return pulumi.get(self, "default")
 
@@ -128,7 +128,7 @@ class HookArgs:
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         """
         return pulumi.get(self, "global_")
 
@@ -292,10 +292,10 @@ class _HookState:
         """
         Input properties used for looking up and filtering Hook resources.
 
-        :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        :param pulumi.Input[_builtins.bool] default: Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
-        :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
+        :param pulumi.Input[_builtins.str] module: Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] on_empty: Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
@@ -349,7 +349,7 @@ class _HookState:
     @pulumi.getter
     def default(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether this hook is the default for its stage. Defaults to false.
+        Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
         """
         return pulumi.get(self, "default")
 
@@ -361,7 +361,7 @@ class _HookState:
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         """
         return pulumi.get(self, "global_")
 
@@ -385,7 +385,7 @@ class _HookState:
     @pulumi.getter
     def module(self) -> pulumi.Input[Optional[_builtins.str]]:
         """
-        Signed hook plugin name or alias installed on the gateway.
+        Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         """
         return pulumi.get(self, "module")
 
@@ -587,10 +587,10 @@ class Hook(pulumi.CustomResource):
 
         :param str resource_name: The name of the resource.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        :param pulumi.Input[_builtins.bool] default: Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
-        :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
+        :param pulumi.Input[_builtins.str] module: Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] on_empty: Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
@@ -736,10 +736,10 @@ class Hook(pulumi.CustomResource):
         :param str resource_name: The unique name of the resulting resource.
         :param pulumi.Input[str] id: The unique provider ID of the resource to lookup.
         :param pulumi.ResourceOptions opts: Options for the resource.
-        :param pulumi.Input[_builtins.bool] default: Whether this hook is the default for its stage. Defaults to false.
-        :param pulumi.Input[_builtins.bool] global_: Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        :param pulumi.Input[_builtins.bool] default: Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
+        :param pulumi.Input[_builtins.bool] global_: Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         :param pulumi.Input[_builtins.str] kind: Transport contract: tap (fire-and-forget, non-blocking) or gate (blocking, may rewrite/reject). Immutable grant; changing it replaces the hook.
-        :param pulumi.Input[_builtins.str] module: Signed hook plugin name or alias installed on the gateway.
+        :param pulumi.Input[_builtins.str] module: Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         :param pulumi.Input[_builtins.str] name: Unique hook name (<= 256 chars; not a reserved terminal name). Immutable; changing it replaces the hook.
         :param pulumi.Input[_builtins.str] on_empty: Fallback policy when the hook yields an empty ranking: weighted, reject, or first. Unset reads back null.
         :param pulumi.Input[_builtins.str] on_error: Behavior when the hook errors/times out: a terminal (weighted, reject, first, nothing) or another hook name. Defaults to nothing.
@@ -777,7 +777,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter
     def default(self) -> pulumi.Output[_builtins.bool]:
         """
-        Whether this hook is the default for its stage. Defaults to false.
+        Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
         """
         return pulumi.get(self, "default")
 
@@ -785,7 +785,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter(name="global")
     def global_(self) -> pulumi.Output[_builtins.bool]:
         """
-        Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+        Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
         """
         return pulumi.get(self, "global_")
 
@@ -801,7 +801,7 @@ class Hook(pulumi.CustomResource):
     @pulumi.getter
     def module(self) -> pulumi.Output[_builtins.str]:
         """
-        Signed hook plugin name or alias installed on the gateway.
+        Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
         """
         return pulumi.get(self, "module")
 

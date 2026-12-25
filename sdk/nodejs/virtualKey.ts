@@ -5,7 +5,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as utilities from "./utilities";
 
 /**
- * A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in allowed_pools. The token is returned once at creation and stored as a sensitive value.
+ * A busbar virtual key: a signed, expiring bearer token. A key is pure identity: budgets and rate limits live on the gateway group it binds to. Access is deny by default: a key reaches only the pools in `allowedPools`. The token is returned once at creation and stored as a sensitive value. Managing this resource requires `getKeysId`, `postKeys`, `patchKeysId`, `deleteKeysId`, and `getOperationsKey`. Terraform uses `getOperationsKey` to recover ambiguous mints via operation receipts. Refresh removes a missing key from state when the gateway returns HTTP 404 with reason `unknownResource`.
  *
  * ## Example Usage
  *
@@ -20,7 +20,6 @@ import * as utilities from "./utilities";
  *     name: "checkout-service",
  *     group: "engineering",
  *     allowedPools: ["smart"],
- *     expiresIn: "90d",
  * });
  * export const appKeyToken = app.token;
  * ```
@@ -31,6 +30,8 @@ import * as utilities from "./utilities";
  *
  * Virtual keys are imported by their server-assigned id (the signed token and any
  * issued secret cannot be recovered; they are create-only and stay null after import).
+ * Keep mint-only attributes (expires_in, issue) omitted in your resource block when
+ * adopting an existing key so the first plan does not revoke and replace it.
  *
  * ```sh
  * $ pulumi import busbar:index/virtualKey:VirtualKey app vk_0123456789abcdef
@@ -84,7 +85,7 @@ export class VirtualKey extends pulumi.CustomResource {
      */
     declare public readonly expiresAt: pulumi.Output<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     declare public readonly expiresIn: pulumi.Output<string | undefined>;
     /**
@@ -92,7 +93,7 @@ export class VirtualKey extends pulumi.CustomResource {
      */
     declare public readonly group: pulumi.Output<string | undefined>;
     /**
-     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     declare public readonly issue: pulumi.Output<string | undefined>;
     /**
@@ -190,7 +191,7 @@ export interface VirtualKeyState {
      */
     expiresAt?: pulumi.Input<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     expiresIn?: pulumi.Input<string | undefined>;
     /**
@@ -198,7 +199,7 @@ export interface VirtualKeyState {
      */
     group?: pulumi.Input<string | undefined>;
     /**
-     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     issue?: pulumi.Input<string | undefined>;
     /**
@@ -244,7 +245,7 @@ export interface VirtualKeyArgs {
      */
     expiresAt?: pulumi.Input<number | undefined>;
     /**
-     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Immutable; changing it replaces the key.
+     * Token lifetime as a duration (7d, 24h, 30m, 3600s). Conflicts with `expiresAt`. Unset with `expiresAt` unset uses the gateway's default lifetime. Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     expiresIn?: pulumi.Input<string | undefined>;
     /**
@@ -252,7 +253,7 @@ export interface VirtualKeyArgs {
      */
     group?: pulumi.Input<string | undefined>;
     /**
-     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Returned once at creation. Immutable; changing it replaces the key.
+     * Also mint an issued credential of this kind beside the token: the kind an admitted auth plugin declares (sigv4 for AWS-style SigV4 credentials). Mint-only and omitted by GET /api/v1/admin/keys/{id}. Omit after terraform import to adopt the key in place, or set it to replace and mint a new key.
      */
     issue?: pulumi.Input<string | undefined>;
     /**

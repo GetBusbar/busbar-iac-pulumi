@@ -39,7 +39,7 @@ func GetEndpoint(ctx *pulumi.Context) string {
 	return value
 }
 
-// Skip TLS certificate verification. Development only; never use against production.
+// Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
 func GetInsecure(ctx *pulumi.Context) bool {
 	return config.GetBool(ctx, "busbar:insecure")
 }

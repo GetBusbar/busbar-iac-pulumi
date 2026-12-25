@@ -36,8 +36,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.7.0 h1:4iB+IesclUX
 github.com/AzureAD/microsoft-authentication-library-for-go v1.7.0/go.mod h1:HKpQxkWaGLJ+D/5H8QRpyQXA1eKjxkFlOMwck5+33Jk=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261214035246-d0d57c8c52c0 h1:VA58ZUWxjMuNpm0e7TaJqyMGnbF3lOnSq8gkWuJE2Do=
-github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261214035246-d0d57c8c52c0/go.mod h1:ne4aGOFGmMg1fE1m4CZ/wvFnxoUJgw9w7MAnToaBS4g=
+github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261225033926-928cf3ebfbeb h1:5I19Sg4kCJteRlIcwcmULUfwPj4dcbKwEdUcwu2t+6k=
+github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261225033926-928cf3ebfbeb/go.mod h1:6jiwEBHbAU5oUcAarSRBDcPiaYDNBFjNjoaas2620Mw=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0 h1:bN1gA3of5bXtbnLsRPrwfmbbe7A5UWFlcTHseujLnpc=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0/go.mod h1:Yj5vHEz/aAepZGliRJsA6uvHAVAQyEwajq9ORCHPxzM=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.55.0 h1:UnDZ/zFfG1JhH/DqxIZYU/1CUAlTUScoXD/LcM2Ykk8=

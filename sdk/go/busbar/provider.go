@@ -80,7 +80,7 @@ type providerArgs struct {
 	ClientKeyPem *string `pulumi:"clientKeyPem"`
 	// Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
 	Endpoint *string `pulumi:"endpoint"`
-	// Skip TLS certificate verification. Development only; never use against production.
+	// Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
 	Insecure *bool `pulumi:"insecure"`
 	// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 	Token *string `pulumi:"token"`
@@ -96,7 +96,7 @@ type ProviderArgs struct {
 	ClientKeyPem pulumi.StringPtrInput
 	// Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
 	Endpoint pulumi.StringPtrInput
-	// Skip TLS certificate verification. Development only; never use against production.
+	// Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
 	Insecure pulumi.BoolPtrInput
 	// Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
 	Token pulumi.StringPtrInput

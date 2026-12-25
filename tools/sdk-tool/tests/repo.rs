@@ -43,7 +43,7 @@ fn ci_go_toolchain_matches_darwin_arm64() {
     let ci = read(&root().join("ci/go-setup.sh"));
     assert!(ci.contains("darwin-arm64.tar.gz"));
     assert!(!ci.contains("linux-amd64"));
-    assert!(ci.contains("e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57"));
+    assert!(ci.contains("8b4ad658d0e26c675a8ea1577dd19720e0abaa71d1b74745fb780e271889674d"));
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn config_yaml_example_escapes_env_placeholder() {
         .split_once("\n```")
         .expect("Config yaml example closing fence");
     assert!(
-        yaml_block.contains("env: BUSBAR_ADMIN_TOKEN"),
+        yaml_block.contains("sha256: $${BUSBAR_ADMIN_TOKEN_SHA256}"),
         "{yaml_block}"
     );
     assert!(

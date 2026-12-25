@@ -13,7 +13,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-// A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
+// A GitOps singleton that owns the running busbar config and applies it wholesale (POST /api/v1/admin/config/apply). Manage at most ONE of these per gateway. The document is the full JSON config payload busbar boots from ({"config": {...}, "providers": {...}}); applying it bumps config_version. Full documents are live-only and revert to disk plus overlay on reload or restart; persist changes in config.yaml. The gateway must allow mutations with a writable overlay. GET /config returns redacted JSON instead of the raw YAML document. Generation-change warnings surface possible out-of-band edits because Terraform cannot diff the live document. Destroying this resource is a no-op on the gateway (there is no unapply); it only drops Terraform's tracking.
 //
 // ## Example Usage
 //
@@ -33,11 +33,17 @@ import (
 //		pulumi.Run(func(ctx *pulumi.Context) error {
 //			tmpJSON0, err := json.Marshal(map[string]interface{}{
 //				"config": map[string]interface{}{
-//					"models": map[string]interface{}{
-//						"claude-sonnet": map[string]interface{}{
-//							"provider":       "anthropic",
-//							"max_concurrent": 8,
-//							"max_requests":   -1,
+//					"config_version": 1,
+//					"store": map[string]interface{}{
+//						"module": "memory",
+//					},
+//					"pools": map[string]interface{}{
+//						"models": map[string]interface{}{
+//							"claude-sonnet": map[string]interface{}{
+//								"provider":       "anthropic",
+//								"max_concurrent": 8,
+//								"max_requests":   -1,
+//							},
 //						},
 //					},
 //					"providers": map[string]interface{}{
@@ -50,14 +56,17 @@ import (
 //					"identity-providers": map[string]interface{}{
 //						"admin-tokens": map[string]interface{}{
 //							"module": "admin-tokens",
-//							"token": map[string]interface{}{
-//								"env": "BUSBAR_ADMIN_TOKEN",
+//							"settings": map[string]interface{}{
+//								"sha256": "${BUSBAR_ADMIN_TOKEN_SHA256}",
 //							},
 //						},
 //					},
 //					"auth": map[string]interface{}{
 //						"chain": []string{
 //							"keys",
+//						},
+//						"signing_key": map[string]interface{}{
+//							"file": "/etc/busbar/signing.key",
 //						},
 //						"admin_auth": []string{
 //							"admin-tokens",
@@ -109,7 +118,7 @@ import (
 type Config struct {
 	pulumi.CustomResourceState
 
-	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `configGeneration` in the body must agree with it when present.
 	ConfigVersion pulumi.IntOutput `pulumi:"configVersion"`
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document pulumi.StringPtrOutput `pulumi:"document"`
@@ -172,14 +181,14 @@ func GetConfig(ctx *pulumi.Context,
 
 // Input properties used for looking up and filtering Config resources.
 type configState struct {
-	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `configGeneration` in the body must agree with it when present.
 	ConfigVersion *int `pulumi:"configVersion"`
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document *string `pulumi:"document"`
 }
 
 type ConfigState struct {
-	// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
+	// Records the gateway's durable `configGeneration` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `configGeneration` in the body must agree with it when present.
 	ConfigVersion pulumi.IntPtrInput
 	// The full config apply document as a JSON string: {"config": {DeployCfg}, "providers": {name: ProviderDef}}. The `config` key is required; `providers` is optional. This is the write model (the boot-file shape), NOT the redacted read projection returned by GET /config.
 	Document pulumi.StringPtrInput
@@ -287,7 +296,7 @@ func (o ConfigOutput) ToConfigOutputWithContext(ctx context.Context) ConfigOutpu
 	return o
 }
 
-// Records the gateway's durable `configGeneration` on both apply and refresh. Apply reads it from the response ETag or GET /config, and uses the readback version on older gateways that omit `configGeneration`.
+// Records the gateway's durable `configGeneration` on both apply and refresh. Proxies must preserve the strong config-plane ETag on GET /api/v1/admin/config, and `configGeneration` in the body must agree with it when present.
 func (o ConfigOutput) ConfigVersion() pulumi.IntOutput {
 	return o.ApplyT(func(v *Config) pulumi.IntOutput { return v.ConfigVersion }).(pulumi.IntOutput)
 }

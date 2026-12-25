@@ -32,7 +32,7 @@ class ProviderArgs:
         :param pulumi.Input[_builtins.str] client_cert_pem: PEM-encoded client certificate for mTLS against a cert-gated admin plane.
         :param pulumi.Input[_builtins.str] client_key_pem: PEM-encoded private key for client_cert_pem.
         :param pulumi.Input[_builtins.str] endpoint: Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
-        :param pulumi.Input[_builtins.bool] insecure: Skip TLS certificate verification. Development only; never use against production.
+        :param pulumi.Input[_builtins.bool] insecure: Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
         :param pulumi.Input[_builtins.str] token: Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         if ca_cert_pem is not None:
@@ -104,7 +104,7 @@ class ProviderArgs:
     @pulumi.getter
     def insecure(self) -> pulumi.Input[Optional[_builtins.bool]]:
         """
-        Skip TLS certificate verification. Development only; never use against production.
+        Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
         """
         return pulumi.get(self, "insecure")
 
@@ -151,7 +151,7 @@ class Provider(pulumi.ProviderResource):
         :param pulumi.Input[_builtins.str] client_cert_pem: PEM-encoded client certificate for mTLS against a cert-gated admin plane.
         :param pulumi.Input[_builtins.str] client_key_pem: PEM-encoded private key for client_cert_pem.
         :param pulumi.Input[_builtins.str] endpoint: Admin listener URL, e.g. https://busbar-admin.internal:8081. May also be set with the BUSBAR_ENDPOINT environment variable.
-        :param pulumi.Input[_builtins.bool] insecure: Skip TLS certificate verification. Development only; never use against production.
+        :param pulumi.Input[_builtins.bool] insecure: Setting insecure = true skips TLS certificate verification and permits plaintext http:// requests to non-loopback hosts, sending the admin bearer token unencrypted. Development only. Never use in production.
         :param pulumi.Input[_builtins.str] token: Operator admin token, sent as Authorization: Bearer (the only admin credential carrier busbar 1.6.0 accepts). May also be set with the BUSBAR_ADMIN_TOKEN environment variable.
         """
         ...

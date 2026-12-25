@@ -70,11 +70,11 @@ export class Hook extends pulumi.CustomResource {
     }
 
     /**
-     * Whether this hook is the default for its stage. Defaults to false.
+     * Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
      */
     declare public readonly default: pulumi.Output<boolean>;
     /**
-     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+     * Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
      */
     declare public readonly global: pulumi.Output<boolean>;
     /**
@@ -82,7 +82,7 @@ export class Hook extends pulumi.CustomResource {
      */
     declare public readonly kind: pulumi.Output<string>;
     /**
-     * Signed hook plugin name or alias installed on the gateway.
+     * Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
      */
     declare public readonly module: pulumi.Output<string>;
     /**
@@ -198,11 +198,11 @@ export class Hook extends pulumi.CustomResource {
  */
 export interface HookState {
     /**
-     * Whether this hook is the default for its stage. Defaults to false.
+     * Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
      */
     default?: pulumi.Input<boolean | undefined>;
     /**
-     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+     * Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
      */
     global?: pulumi.Input<boolean | undefined>;
     /**
@@ -210,7 +210,7 @@ export interface HookState {
      */
     kind?: pulumi.Input<string | undefined>;
     /**
-     * Signed hook plugin name or alias installed on the gateway.
+     * Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
      */
     module?: pulumi.Input<string | undefined>;
     /**
@@ -268,11 +268,11 @@ export interface HookState {
  */
 export interface HookArgs {
     /**
-     * Whether this hook is the default for its stage. Defaults to false.
+     * Whether this hook replaces the default ordering hook for pools with no named base. Defaults to false.
      */
     default?: pulumi.Input<boolean | undefined>;
     /**
-     * Whether the hook itself is configured to apply globally (all pools). Defaults to false on creation. A global pool attachment can make the hook effective globally while this setting remains false. When the configured value is unknown, such as on import, the provider uses the effective value.
+     * Whether the hook fires globally across all pools (attached at pools.hooks). Defaults to false on creation. Omitting it on an existing hook preserves its current global attachment.
      */
     global?: pulumi.Input<boolean | undefined>;
     /**
@@ -280,7 +280,7 @@ export interface HookArgs {
      */
     kind: pulumi.Input<string>;
     /**
-     * Signed hook plugin name or alias installed on the gateway.
+     * Canonical installed signed hook plugin name on the gateway (not an alias; the gateway reports the canonical plugin name in transport.target).
      */
     module: pulumi.Input<string>;
     /**

@@ -1,6 +1,6 @@
 module github.com/getbusbar/pulumi-busbar/provider
 
-go 1.26.11
+go 1.26.12
 
 // Build against the published upstream Terraform provider and a local
 // re-export shim. The shim's import path descends from the upstream module
@@ -25,7 +25,7 @@ require (
 	cloud.google.com/go/monitoring v1.24.3 // indirect
 	cloud.google.com/go/storage v1.61.3 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261214035246-d0d57c8c52c0 // indirect
+	github.com/GetBusbar/terraform-provider-busbar v0.2.5-0.20261225033926-928cf3ebfbeb // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.55.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.55.0 // indirect
